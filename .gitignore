@@ -5,11 +5,12 @@ obj/
 *.user
 *.suo
 *.pdb
+release/
 
 # Python cache
 __pycache__/
 *.pyc
 
-# Local decomp / scratch
+# Local decomp / scratch / runtime sidecars
 decompiled_src/
 *.tmod.json

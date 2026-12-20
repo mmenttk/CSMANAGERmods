@@ -1,0 +1,15 @@
+# Build outputs & NuGet/VS artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.pdb
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Local decomp / scratch
+decompiled_src/
+*.tmod.json

@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "stages": [
+    {
+      "parentTemplate": 6,
+      "stage": 1,
+      "regionEligibility": 3,
+      "mode": "gslDoubleElim",
+      "advanceCountPerGroup": 2,
+      "playGrandFinal": false,
+      "seededByes": true
+    },
+    {
+      "parentTemplate": 6,
+      "stage": 2,
+      "regionEligibility": 3,
+      "mode": "singleElimWithByes",
+      "seededByes": true
+    },
+    {
+      "parentTemplate": 54,
+      "stage": 1,
+      "mode": "leagueWithByes"
+    },
+    {
+      "parentTemplate": 55,
+      "stage": 1,
+      "mode": "fullDoubleElim",
+      "playGrandFinal": true,
+      "seededByes": true
+    }
+  ],
+  "qualifierLinks": [
+    {
+      "sourceTemplate": 91,
+      "sourceStage": 1,
+      "sourceRegion": 0,
+      "minPosition": 1,
+      "maxPosition": 2,
+      "targetTemplate": 9,
+      "targetStage": 3,
+      "targetRegion": 3,
+      "priority": 1
+    },
+    {
+      "sourceTemplate": 91,
+      "sourceStage": 1,
+      "sourceRegion": 0,
+      "minPosition": 3,
+      "maxPosition": 6,
+      "targetTemplate": 9,
+      "targetStage": 2,
+      "targetRegion": 3,
+      "priority": 2
+    }
+  ],
+  "namingRules": [
+    {
+      "template": 9,
+      "pattern": "{city} Major {year}",
+      "onlineCityLabel": "World"
+    },
+    {
+      "template": 54,
+      "baseName": "ESL Pro League",
+      "pattern": "{name} Season {edition}",
+      "editionStart": 23
+    },
+    {
+      "template": 6,
+      "baseName": "IEM",
+      "pattern": "{name} {city} {year}",
+      "springPattern": "{name} Katowice {year}",
+      "fallPattern": "{name} Cologne {year}"
+    },
+    {
+      "template": 55,
+      "baseName": "PGL",
+      "pattern": "{name} {city} {year}"
+    }
+  ],
+  "locationRules": [
+    {
+      "template": 6,
+      "annualSchedule": "both",
+      "springLocation": {
+        "nationId": 78,
+        "cityIndex": 0,
+        "customCityName": "Katowice"
+      },
+      "fallLocation": {
+        "nationId": 36,
+        "cityIndex": 0,
+        "customCityName": "Cologne"
+      }
+    }
+  ],
+  "majorOverrides": {
+    "template": 9,
+    "allowCustomStageCount": true,
+    "stickerStageIndices": [2, 3, 4],
+    "playoffStageIndex": 4
+  },
+  "settings": {
+    "relaxQualifierOverlapHardStop": true,
+    "enableSponsorNullGuard": true
+  }
+}

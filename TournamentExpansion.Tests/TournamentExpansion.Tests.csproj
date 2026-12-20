@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\TournamentExpansion\src\Models\ExtensionModels.cs" Link="Models\ExtensionModels.cs" />
+    <Compile Include="..\TournamentExpansion\src\Formats\LeagueByeBuilder.cs" Link="Formats\LeagueByeBuilder.cs" />
+    <Compile Include="..\TournamentExpansion\src\Formats\BracketByeBuilder.cs" Link="Formats\BracketByeBuilder.cs" />
+    <Compile Include="..\TournamentExpansion\src\Formats\DoubleElimBuilder.cs" Link="Formats\DoubleElimBuilder.cs" />
+    <Compile Include="..\TournamentExpansion\src\Core\QualifierLogic.cs" Link="Core\QualifierLogic.cs" />
+    <Compile Include="..\TournamentExpansion\src\Core\TournamentNameFormatter.cs" Link="Core\TournamentNameFormatter.cs" />
+    <Compile Include="..\TournamentExpansion\src\Core\TournamentHarnessLogic.cs" Link="Core\TournamentHarnessLogic.cs" />
+    <Compile Include="..\TournamentExpansion\src\Core\IgsLogic.cs" Link="Core\IgsLogic.cs" />
+    <Compile Include="..\BetterRatingsAndAwards\src\Core\RatingAndAwardsLogic.cs" Link="BetterRatingsAndAwards\RatingAndAwardsLogic.cs" />
+    <Compile Include="..\BetterTransfers\src\Core\AiTransferLogic.cs" Link="BetterTransfers\AiTransferLogic.cs" />
+    <Compile Include="..\MatchEngineFixesAndBalance\src\Core\MatchBalanceLogic.cs" Link="MatchEngineFixesAndBalance\MatchBalanceLogic.cs" />
+  </ItemGroup>
+
+</Project>

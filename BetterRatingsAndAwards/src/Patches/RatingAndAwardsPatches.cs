@@ -1,0 +1,623 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BetterRatingsAndAwards.Core;
+using HarmonyLib;
+
+namespace BetterRatingsAndAwards.Patches
+{
+    [HarmonyPatch]
+    public static class RatingAndAwardsPatches
+    {
+        private static string ResolveTournamentTier(Tournament t, out float weight, out AwardRuleConfig rule)
+        {
+            rule = t != null ? AwardConfigLoader.GetAwardRule(t.template) : null;
+            int majorTpl = AwardConfigLoader.GetMajorTemplate();
+            bool isMajor = t != null && t.template == majorTpl;
+            string tier = RatingAndAwardsLogic.ResolveAwardTier(
+                rule,
+                t?.template ?? 0,
+                t?.reputation ?? 0,
+                t?.stickerMoneyHigh ?? 0,
+                isMajor);
+            weight = RatingAndAwardsLogic.GetTierPrestigeWeight(tier, rule?.weightOverride ?? 0f);
+            return tier;
+        }
+
+        private static string ResolveTemplateTier(int template, out float weight)
+        {
+            var rule = AwardConfigLoader.GetAwardRule(template);
+            var t = DataHandler.FindTournamentByTemplate(template);
+            int majorTpl = AwardConfigLoader.GetMajorTemplate();
+            bool isMajor = template == majorTpl;
+            string tier = RatingAndAwardsLogic.ResolveAwardTier(
+                rule,
+                template,
+                t?.reputation ?? 0,
+                t?.stickerMoneyHigh ?? 0,
+                isMajor);
+            weight = RatingAndAwardsLogic.GetTierPrestigeWeight(tier, rule?.weightOverride ?? 0f);
+            return tier;
+        }
+
+        /// <summary>
+        /// Replaces vanilla Rating 1.0 with HLTV Rating 2.1-style maths centered at ~1.05.
+        /// </summary>
+        [HarmonyPatch(typeof(MatchPlayerData), nameof(MatchPlayerData.CalculateAndSetRating))]
+        [HarmonyPrefix]
+        public static bool CalculateAndSetRating_Prefix(MatchPlayerData __instance)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (Plugin.EnableRating21Maths != null && !Plugin.EnableRating21Maths.Value)
+            {
+                return true;
+            }
+            if (__instance == null)
+            {
+                return true;
+            }
+
+            __instance.rating = RatingAndAwardsLogic.ComputeRating21(
+                __instance.roundsCompleted,
+                __instance.kills,
+                __instance.deaths,
+                __instance.assists,
+                __instance.flashAssists,
+                __instance.damage,
+                __instance.oneKs,
+                __instance.twoKs,
+                __instance.threeKs,
+                __instance.fourKs,
+                __instance.fiveKs,
+                __instance.openingKills,
+                __instance.openingDeaths);
+            return false;
+        }
+
+        /// <summary>
+        /// Vanilla Match.GetPlayerRating only sums rounds/kills/deaths/multi-kills and omits
+        /// damage, assists, flashAssists, openingKills, and openingDeaths when aggregating maps.
+        /// Aggregate every field here so "All maps", single-map, and match MVP all compute true Rating 2.1.
+        /// </summary>
+        [HarmonyPatch(typeof(Match), nameof(Match.GetPlayerRating))]
+        [HarmonyPrefix]
+        public static bool Match_GetPlayerRating_Prefix(Match __instance, int playerId, ref float __result)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (Plugin.EnableRating21Maths != null && !Plugin.EnableRating21Maths.Value)
+            {
+                return true;
+            }
+            if (__instance?.matchMaps == null)
+            {
+                return true;
+            }
+
+            int rounds = 0, kills = 0, deaths = 0, assists = 0, flashAssists = 0, damage = 0;
+            int oneKs = 0, twoKs = 0, threeKs = 0, fourKs = 0, fiveKs = 0;
+            int openingKills = 0, openingDeaths = 0;
+
+            foreach (var matchMap in __instance.matchMaps)
+            {
+                if (matchMap == null || !matchMap.IsFinished(__instance))
+                {
+                    continue;
+                }
+
+                var d = matchMap.GetMatchPlayerData(playerId);
+                if (d == null || d.roundsCompleted <= 0)
+                {
+                    continue;
+                }
+
+                rounds += d.roundsCompleted;
+                kills += d.kills;
+                deaths += d.deaths;
+                assists += d.assists;
+                flashAssists += d.flashAssists;
+                damage += d.damage;
+                oneKs += d.oneKs;
+                twoKs += d.twoKs;
+                threeKs += d.threeKs;
+                fourKs += d.fourKs;
+                fiveKs += d.fiveKs;
+                openingKills += d.openingKills;
+                openingDeaths += d.openingDeaths;
+            }
+
+            __result = RatingAndAwardsLogic.ComputeRating21(
+                rounds, kills, deaths, assists, flashAssists, damage,
+                oneKs, twoKs, threeKs, fourKs, fiveKs, openingKills, openingDeaths);
+            return false;
+        }
+
+        /// <summary>
+        /// Applies prestige-tiered MVP/EVP award counts when a custom TournamentAwardRule is configured.
+        /// </summary>
+        [HarmonyPatch(typeof(Tournament), nameof(Tournament.GetNumberOfAwards))]
+        [HarmonyPrefix]
+        public static bool GetNumberOfAwards_Prefix(Tournament __instance, Tournament.Award award, ref int __result)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (Plugin.EnableWeightedMvpAndTop20 != null && !Plugin.EnableWeightedMvpAndTop20.Value)
+            {
+                return true;
+            }
+            if (__instance == null)
+            {
+                return true;
+            }
+
+            var rule = AwardConfigLoader.GetAwardRule(__instance.template);
+            bool hasCustomRule = rule != null &&
+                ((!string.IsNullOrEmpty(rule.awardTier) && !string.Equals(rule.awardTier, AwardTiers.Auto, StringComparison.OrdinalIgnoreCase))
+                 || rule.mvpCountOverride >= 0
+                 || rule.evpCountOverride >= 0);
+
+            if (!hasCustomRule)
+            {
+                return true;
+            }
+
+            string tier = ResolveTournamentTier(__instance, out _, out _);
+            var (mvpCount, evpCount) = RatingAndAwardsLogic.GetAwardCountsForTier(
+                tier,
+                rule.mvpCountOverride,
+                rule.evpCountOverride);
+
+            switch (award)
+            {
+                case Tournament.Award.mvp:
+                    __result = mvpCount;
+                    return false;
+                case Tournament.Award.evp:
+                    __result = evpCount;
+                    return false;
+                default:
+                    // Keep honorable mentions only for smaller events without MVP
+                    __result = (mvpCount == 0 && evpCount == 0) ? 0 : (mvpCount == 0 ? 3 : 0);
+                    return false;
+            }
+        }
+
+        private sealed class PlayerTournamentAgg
+        {
+            public int PlayerId;
+            public int TeamId;
+            public int TeamPlacement = 8;
+            public float RatingSum;
+            public int TotalMaps;
+            public float PlayoffRatingSum;
+            public int PlayoffMaps;
+            public float GrandFinalRatingSum;
+            public int GrandFinalMaps;
+            public int TotalDamage;
+            public int TotalRounds;
+            public int TotalOpeningKills;
+            public int TotalOpeningDeaths;
+        }
+
+        /// <summary>
+        /// Replaces vanilla MVP/EVP selection with playoff-weighted, performance-based selection
+        /// (zero reputation bias). Falls back cleanly to PlayerCareerStat if map stats were purged.
+        /// </summary>
+        [HarmonyPatch(typeof(Tournament), nameof(Tournament.CalculateAndGetAwardsList))]
+        [HarmonyPrefix]
+        public static bool CalculateAndGetAwardsList_Prefix(Tournament __instance, ref List<int> __result)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (Plugin.EnableWeightedMvpAndTop20 != null && !Plugin.EnableWeightedMvpAndTop20.Value)
+            {
+                return true;
+            }
+            if (__instance == null)
+            {
+                return true;
+            }
+
+            try
+            {
+                int mvpCount = __instance.GetNumberOfAwards(Tournament.Award.mvp);
+                int evpCount = __instance.GetNumberOfAwards(Tournament.Award.evp);
+                int hmCount = __instance.GetNumberOfAwards(Tournament.Award.honorableMention);
+                if (mvpCount + evpCount + hmCount <= 0)
+                {
+                    __result = new List<int>();
+                    return false;
+                }
+
+                var allStages = __instance.GetAllStages();
+                if (allStages == null || allStages.Count == 0)
+                {
+                    return true;
+                }
+
+                var finalStage = __instance.GetFinalStageOfTournament()
+                    ?? allStages.OrderByDescending(s => s.stage).FirstOrDefault();
+                if (finalStage == null)
+                {
+                    return true;
+                }
+
+                var teams = __instance.GetTeamsInTournament();
+                if (teams == null || teams.Count == 0)
+                {
+                    return true;
+                }
+
+                int maxPlacement = teams.Count <= 8 ? teams.Count : 8;
+                var placementByTeam = new Dictionary<int, int>();
+                var playerToTeam = new Dictionary<int, int>();
+
+                foreach (var team in teams)
+                {
+                    if (team == null) continue;
+                    int pos = __instance.GetFinalTotalPositionOfTeam(team.id);
+                    if (pos <= 0 || pos > maxPlacement) continue;
+                    placementByTeam[team.id] = pos;
+
+                    var roster = team.GetAllPlayers();
+                    if (roster != null)
+                    {
+                        foreach (var p in roster)
+                        {
+                            if (p != null) playerToTeam[p.id] = team.id;
+                        }
+                    }
+                }
+
+                if (placementByTeam.Count == 0)
+                {
+                    return true;
+                }
+
+                var aggs = new Dictionary<int, PlayerTournamentAgg>();
+                var stageIds = new HashSet<int>(allStages.Select(s => s.id));
+                var matches = DataHandler.matches?.matches?
+                    .Where(m => m != null && stageIds.Contains(m.tournamentId) && m.IsFinished())
+                    .ToList() ?? new List<Match>();
+
+                int finalStageMaxRound = matches
+                    .Where(m => m.tournamentId == finalStage.id)
+                    .Select(m => m.round)
+                    .DefaultIfEmpty(0)
+                    .Max();
+
+                bool foundAnyMapData = false;
+                foreach (var match in matches)
+                {
+                    if (match.matchMaps == null || match.matchMaps.Count == 0) continue;
+
+                    bool isPlayoff = match.tournamentId == finalStage.id;
+                    bool isGrandFinal = isPlayoff && finalStageMaxRound > 0 && match.round == finalStageMaxRound && !match.lowerBracket;
+
+                    foreach (var map in match.matchMaps)
+                    {
+                        if (map?.playerStats == null || map.playerStats.Count == 0) continue;
+
+                        foreach (var ps in map.playerStats)
+                        {
+                            if (ps == null) continue;
+                            int playerId = ps.GetPlayerId();
+                            if (!playerToTeam.TryGetValue(playerId, out int teamId)) continue;
+                            if (!placementByTeam.TryGetValue(teamId, out int placement)) continue;
+
+                            var mpd = map.GetMatchPlayerData(playerId);
+                            if (mpd == null || mpd.roundsCompleted <= 0) continue;
+
+                            foundAnyMapData = true;
+                            if (!aggs.TryGetValue(playerId, out var agg))
+                            {
+                                agg = new PlayerTournamentAgg
+                                {
+                                    PlayerId = playerId,
+                                    TeamId = teamId,
+                                    TeamPlacement = placement
+                                };
+                                aggs[playerId] = agg;
+                            }
+
+                            agg.RatingSum += mpd.rating;
+                            agg.TotalMaps++;
+                            agg.TotalDamage += mpd.damage;
+                            agg.TotalRounds += mpd.roundsCompleted;
+                            agg.TotalOpeningKills += mpd.openingKills;
+                            agg.TotalOpeningDeaths += mpd.openingDeaths;
+
+                            if (isPlayoff)
+                            {
+                                agg.PlayoffRatingSum += mpd.rating;
+                                agg.PlayoffMaps++;
+                            }
+                            if (isGrandFinal)
+                            {
+                                agg.GrandFinalRatingSum += mpd.rating;
+                                agg.GrandFinalMaps++;
+                            }
+                        }
+                    }
+                }
+
+                // Fallback to PlayerCareerStat if match map stats were purged
+                if (!foundAnyMapData)
+                {
+                    foreach (var stage in allStages)
+                    {
+                        var stats = DataHandler.GetCareerStatsByTournamentStage(stage.id);
+                        if (stats == null) continue;
+                        bool isPlayoff = stage.id == finalStage.id;
+
+                        foreach (var cs in stats)
+                        {
+                            if (cs == null || !placementByTeam.TryGetValue(cs.teamId, out int placement)) continue;
+                            int mc = cs.matchesWon + cs.matchesLost;
+                            if (mc <= 0) continue;
+
+                            if (!aggs.TryGetValue(cs.playerId, out var agg))
+                            {
+                                agg = new PlayerTournamentAgg
+                                {
+                                    PlayerId = cs.playerId,
+                                    TeamId = cs.teamId,
+                                    TeamPlacement = placement
+                                };
+                                aggs[cs.playerId] = agg;
+                            }
+
+                            agg.RatingSum += cs.accumulativeRating;
+                            agg.TotalMaps += mc;
+                            agg.TotalDamage += cs.accumulatedDamage;
+                            agg.TotalRounds += cs.roundsPlayed;
+                            agg.TotalOpeningKills += cs.accumulatedOpeningKills;
+                            agg.TotalOpeningDeaths += cs.accumulatedOpeningDeaths;
+
+                            if (isPlayoff)
+                            {
+                                agg.PlayoffRatingSum += cs.accumulativeRating;
+                                agg.PlayoffMaps += mc;
+                            }
+                        }
+                    }
+                }
+
+                if (aggs.Count == 0)
+                {
+                    return true;
+                }
+
+                var candidates = aggs.Values
+                    .Where(a => a.TotalMaps > 0)
+                    .Select(a => new TournamentMvpCandidate
+                    {
+                        PlayerId = a.PlayerId,
+                        TeamId = a.TeamId,
+                        TeamPlacement = a.TeamPlacement,
+                        OverallRating = a.RatingSum / a.TotalMaps,
+                        PlayoffRating = a.PlayoffMaps > 0 ? a.PlayoffRatingSum / a.PlayoffMaps : a.RatingSum / a.TotalMaps,
+                        GrandFinalRating = a.GrandFinalMaps > 0 ? a.GrandFinalRatingSum / a.GrandFinalMaps : 0f,
+                        TotalMaps = a.TotalMaps,
+                        PlayoffMaps = a.PlayoffMaps,
+                        GrandFinalMaps = a.GrandFinalMaps,
+                        Adr = a.TotalRounds > 0 ? a.TotalDamage / (float)a.TotalRounds : 0f,
+                        OpeningKillDiffPerRound = a.TotalRounds > 0
+                            ? (a.TotalOpeningKills - a.TotalOpeningDeaths) / (float)a.TotalRounds
+                            : 0f
+                    })
+                    .ToList();
+
+                __result = RatingAndAwardsLogic.SelectTournamentAwards(candidates, mvpCount, evpCount, hmCount);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogError($"[Awards] Error in CalculateAndGetAwardsList_Prefix for '{__instance.name}': {ex}");
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Updates the mid-year CSTV Award Race score to use prestige-tiered MVP/EVP weights.
+        /// </summary>
+        [HarmonyPatch(typeof(Player), nameof(Player.GetPlayerAwardsScore))]
+        [HarmonyPrefix]
+        public static bool GetPlayerAwardsScore_Prefix(Player __instance, ref float __result)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (Plugin.EnableWeightedMvpAndTop20 != null && !Plugin.EnableWeightedMvpAndTop20.Value)
+            {
+                return true;
+            }
+            if (__instance?.playerAwards == null || DataHandler.datetime == null)
+            {
+                return true;
+            }
+
+            float weightedMvp = 0f;
+            float weightedEvp = 0f;
+            int year = DataHandler.datetime.year;
+
+            foreach (var award in __instance.playerAwards)
+            {
+                if (award == null || award.year != year) continue;
+                if (award.type != PlayerAward.Type.mvp && award.type != PlayerAward.Type.evp) continue;
+
+                ResolveTemplateTier(award.tournamentTemplate, out float weight);
+                if (award.type == PlayerAward.Type.mvp) weightedMvp += weight;
+                else weightedEvp += weight;
+            }
+
+            __result = RatingAndAwardsLogic.ComputeAwardRaceScore(weightedMvp, weightedEvp);
+            return false;
+        }
+
+        /// <summary>
+        /// Replaces vanilla Dec 23 Top 20 Players of the Year calculation with full HLTV-style
+        /// balanced weighting (Top-10 / Top-30 / Big-Event / All ratings + prestige-weighted MVP/EVPs).
+        /// Lets Dec 30 award ceremony &amp; emails run vanilla using our populated playerOfTheYearScores.
+        /// </summary>
+        [HarmonyPatch(typeof(DashboardManager), "CheckForPlayerOfTheYearEvents")]
+        [HarmonyPrefix]
+        public static bool CheckForPlayerOfTheYearEvents_Prefix()
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (Plugin.EnableWeightedMvpAndTop20 != null && !Plugin.EnableWeightedMvpAndTop20.Value)
+            {
+                return true;
+            }
+            if (DataHandler.datetime == null || DataHandler.datetime.month != 12 || DataHandler.datetime.day != 23)
+            {
+                return true;
+            }
+            if (DataHandler.players?.players == null || DataHandler.profile == null)
+            {
+                return true;
+            }
+
+            try
+            {
+                int year = DataHandler.datetime.year;
+                var scored = new List<(PlayerOfTheYearScore entry, float score)>();
+
+                foreach (var player in DataHandler.players.players)
+                {
+                    if (player == null) continue;
+
+                    var stats = player.GetCareerStats();
+                    if (stats == null || stats.Count == 0) continue;
+
+                    float top10Sum = 0f, top30Sum = 0f, allSum = 0f, bigSum = 0f;
+                    int top10Matches = 0, top30Matches = 0, allMatches = 0, bigMatches = 0;
+
+                    foreach (var cs in stats)
+                    {
+                        if (cs == null || cs.year != year) continue;
+                        int mc = cs.matchesWon + cs.matchesLost;
+                        if (mc <= 0) continue;
+
+                        allSum += cs.accumulativeRating;
+                        allMatches += mc;
+
+                        if (cs.IsEligible(Profile.StatTopSort.top10))
+                        {
+                            top10Sum += cs.accumulativeRating;
+                            top10Matches += mc;
+                        }
+                        if (cs.IsEligible(Profile.StatTopSort.top30))
+                        {
+                            top30Sum += cs.accumulativeRating;
+                            top30Matches += mc;
+                        }
+
+                        ResolveTemplateTier(cs.tournamentTemplate, out float evWeight);
+                        if (evWeight >= 0.65f)
+                        {
+                            bigSum += cs.accumulativeRating;
+                            bigMatches += mc;
+                        }
+                    }
+
+                    if (allMatches < 10) continue;
+
+                    float weightedMvp = 0f, weightedEvp = 0f, weightedWin = 0f;
+                    int mvpCount = 0, evpCount = 0;
+
+                    if (player.playerAwards != null)
+                    {
+                        foreach (var a in player.playerAwards)
+                        {
+                            if (a == null || a.year != year) continue;
+                            ResolveTemplateTier(a.tournamentTemplate, out float w);
+
+                            if (a.type == PlayerAward.Type.mvp)
+                            {
+                                weightedMvp += w;
+                                mvpCount++;
+                            }
+                            else if (a.type == PlayerAward.Type.evp)
+                            {
+                                weightedEvp += w;
+                                evpCount++;
+                            }
+                            else if (a.type == PlayerAward.Type.win)
+                            {
+                                weightedWin += w;
+                            }
+                        }
+                    }
+
+                    var candidate = new Top20Candidate
+                    {
+                        PlayerId = player.id,
+                        Top10Rating = top10Matches > 0 ? top10Sum / top10Matches : 0f,
+                        Top10Matches = top10Matches,
+                        Top30Rating = top30Matches > 0 ? top30Sum / top30Matches : 0f,
+                        Top30Matches = top30Matches,
+                        AllRating = allMatches > 0 ? allSum / allMatches : 0f,
+                        AllMatches = allMatches,
+                        BigEventRating = bigMatches > 0 ? bigSum / bigMatches : 0f,
+                        BigEventMatches = bigMatches,
+                        WeightedMvpPoints = weightedMvp,
+                        WeightedEvpPoints = weightedEvp,
+                        WeightedWinPoints = weightedWin,
+                        MvpCount = mvpCount,
+                        EvpCount = evpCount
+                    };
+
+                    float score = RatingAndAwardsLogic.ComputeTop20Score(candidate);
+                    if (score <= 0f) continue;
+
+                    float blendedRating = RatingAndAwardsLogic.ComputeBlendedTop20Rating(candidate);
+                    scored.Add((new PlayerOfTheYearScore
+                    {
+                        playerId = player.id,
+                        score = score,
+                        rating = blendedRating
+                    }, score));
+                }
+
+                DataHandler.profile.playerOfTheYearScores.Clear();
+                foreach (var item in scored.OrderByDescending(x => x.score).Take(20))
+                {
+                    DataHandler.profile.playerOfTheYearScores.Add(item.entry);
+                }
+
+                EmailFunctions.PopulateAndSendMail(new Email
+                {
+                    senderName = "CSTV",
+                    senderAddress = "CSTV",
+                    senderDomainNumber = 0,
+                    senderLogoType = Email.LogoType.cstv,
+                    type = EmailFunctions.EmailType.cstvAwardsVote,
+                    mustRespond = true
+                });
+
+                Plugin.Log?.LogInfo(
+                    $"[Top20] Computed HLTV-style Top {DataHandler.profile.playerOfTheYearScores.Count} Players of {year}.");
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogError($"[Top20] Error in CheckForPlayerOfTheYearEvents_Prefix: {ex}");
+                return true;
+            }
+        }
+    }
+}

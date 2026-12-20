@@ -1,0 +1,69 @@
+# CS Manager Mods Suite (BepInEx 5 + Harmony 2)
+
+A modular suite of **4 independent, drop-in BepInEx 5 plugins** for **CS Manager (`1.12013`, Unity `6000.0.71f1`, Mono x64)** sharing a single root solution ([CSManagerMods.sln](CSManagerMods.sln)) and zero cross-plugin dependencies.
+
+---
+
+## Included Plugins
+
+| Plugin | GUID / Config File | Purpose |
+|---|---|---|
+| **[TournamentExpansion](TournamentExpansion/)** | `com.csmanager.tournamentexpansion.cfg` | Seeded single-elim & odd-league byes, Full Double Elim & GSL groups (4-team, 8-team Top-2, 8-team IEM Top-3), cross-tournament qualifiers, crash-free Major modding, dynamic edition naming, fixed Spring/Fall locations, Intel Grand Slam (IGS), in-game DB Editor `Expansion` tab & validation harness, and sponsor null-guard. |
+| **[BetterRatingsAndAwards](BetterRatingsAndAwards/)** | `com.csmanager.betterratings.cfg` | Recalibrated HLTV Rating 2.1-style maths (normalized `27`-dmg assists, non-double-counted Impact, `All maps` 13-field aggregation), prestige-tiered MVP/EVP selection with playoff weighting, and balanced HLTV-style Top 20 Players of the Year. Standalone (reads optional `awardRules` / `majorOverrides.template` from `tournament_extensions.json` if present). |
+| **[BetterTransfers](BetterTransfers/)** | `com.csmanager.bettertransfers.cfg` | Fixes vanilla `Team.GetCommonPlayerScore` (`absoluteNumber: true` bug that rewarded below-ideal skill & triggered `+12` bargain exploits), fixes `Team.FillPlayerTransferInterests` sniper/role-score typos, adds `CalmAiVultures` downgrade-signing guard, mid-tournament user-team raid protection, plus optional `ProtectUserStarters` / `FreezeAllAiTransfers`. |
+| **[MatchEngineFixesAndBalance](MatchEngineFixesAndBalance/)** | `com.csmanager.matchenginefixes.cfg` | Confirmed `1.12013` core & Quick Sim bugfixes (Bugs 1–10: multi-man fights, cover roll, round momentum, utility in fights, sniper kills, flash assists, composure floor, skill cap `20`, timeout hijack, 2D LOS hesitation) + **Realistic Match Variance / Anti-Snowball** (dampens mood/cohesion/mapComfort/burnout cliffs, centers `consistency` around `1.0`, optional removal of silent `-10%` IGL nerf, compresses `CheckIfBulletHits` skill multiplier). |
+
+---
+
+## Build & Unit Tests
+
+```powershell
+# Build & auto-deploy all 4 DLLs to BepInEx/plugins/<PluginName>/
+dotnet build CSManagerMods.sln -c Release
+
+# Run pure-logic unit tests across all 4 plugins (no Unity runtime needed)
+dotnet run --project TournamentExpansion.Tests\TournamentExpansion.Tests.csproj -c Release --no-restore
+```
+
+Each plugin deploys automatically to `C:\Program Files (x86)\Steam\steamapps\common\CS Manager\BepInEx\plugins\<AssemblyName>\` via [CSManagerPlugin.props](CSManagerPlugin.props).
+
+---
+
+## Sidecar Files (`TournamentExpansion`, 100% Vanilla-Safe)
+
+| File | Location | Purpose |
+|---|---|---|
+| `tournament_extensions.json` | `<PersistentData>\Databases\<dbName>\tournament_extensions.json` (or Workshop DB root) | Per-DB config for `stages`, `qualifierLinks`, `namingRules`, `locationRules`, `igsConfig`, `awardRules`, `majorOverrides`, and `settings`. |
+| `<SaveName>.tmod.json` | `<PersistentData>\TournamentExpansionSaves\<SaveName>.tmod.json` | Per-save multi-edge `matchRoutes`, runtime `stageConfigs`, qualifier ledgers, formatted names, and IGS state. Kept **outside** `SavedGames/`. |
+
+See [tournament_extensions.example.json](tournament_extensions.example.json) for a copy-paste template.
+
+### Stage Modes (`mode`)
+- `"default"` — vanilla behavior (odd leagues & non-power-of-2 single brackets still auto-use byes safely)
+- `"leagueWithByes"` — force Circle Method scheduler
+- `"singleElimWithByes"` — force seeded single-elim bye DAG
+- `"fullDoubleElim"` — full UB + LB + optional Grand Final (`playGrandFinal: true`)
+- `"gslDoubleElim"` — double-elim group stage without Grand Final (`advanceCountPerGroup: 2` or `3`)
+
+---
+
+## Default Key Toggles
+
+- **`MatchEngineFixesAndBalance` (`RealisticMatchVariance`)**:
+  - `EnableAntiSnowballVariance = true`
+  - `RemoveIglSkillNerf = true`
+  - `CompressBulletHitVariance = true`
+- **`BetterTransfers` (`TransferBugfixes` / `AiTransferSanity`)**:
+  - `FixTransferEvaluationBugs = true`
+  - `ProtectUserMidTournament = true`
+  - `CalmAiVultures = true`
+  - `ProtectUserStarters = false`
+  - `FreezeAllAiTransfers = false`
+- **`BetterRatingsAndAwards`**:
+  - `Ratings.EnableRating21Maths = true`
+  - `Awards.EnableWeightedMvpAndTop20 = true`
+- **`TournamentExpansion`**:
+  - `Stability.EnableSponsorNullGuard = true`
+  - `Qualifiers.RelaxQualifierOverlapHardStop = true`
+  - `DatabaseEditor.EnableDatabaseEditorUnlocks = true`
+  - `CompetitiveSystems.EnableIgsSystem = true`

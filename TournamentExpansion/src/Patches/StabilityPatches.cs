@@ -1,0 +1,395 @@
+using System.Collections.Generic;
+using System.Globalization;
+using HarmonyLib;
+using TournamentExpansion.Core;
+using UnityEngine.UIElements;
+
+namespace TournamentExpansion.Patches
+{
+    [HarmonyPatch]
+    public static class StabilityPatches
+    {
+        private static void SetLabelText(VisualElement root, string name, string text)
+        {
+            var lbl = root?.Q<Label>(name);
+            if (lbl != null)
+            {
+                lbl.text = text;
+            }
+        }
+
+        private static void ToggleClass(VisualElement el, string className, bool add)
+        {
+            if (el == null) return;
+            if (add) el.AddToClassList(className);
+            else el.RemoveFromClassList(className);
+        }
+
+        private static void SafeFillStars(VisualElement el, int count, int extra, int empty, UIFunctions.StarsTooltipType tooltip = UIFunctions.StarsTooltipType.none)
+        {
+            if (el != null)
+            {
+                UIFunctions.FillStars(el, count, extra, empty, tooltip);
+            }
+        }
+
+        /// <summary>
+        /// Fixes CS Manager crash when opening Finance -> Sponsors after PruneTournaments
+        /// (or when sponsor.bonusTournamentId == 0 / pruned).
+        /// Returns true to run vanilla unchanged when every sponsor's tournament exists.
+        /// </summary>
+        [HarmonyPatch(typeof(DashboardManager), "ShowFinanceSponsors")]
+        [HarmonyPrefix]
+        public static bool ShowFinanceSponsors_Prefix(DashboardManager __instance, bool includeWaitingOffers)
+        {
+            if (!ExtensionRegistry.ShouldGuardSponsors())
+            {
+                return true;
+            }
+
+            Team team = DataHandler.FindTeamById(DataHandler.profile.team);
+            if (team?.sponsors == null)
+            {
+                return true;
+            }
+
+            bool hasMissingTournament = false;
+            foreach (var sp in team.sponsors)
+            {
+                if (sp != null && DataHandler.FindTournamentById(sp.bonusTournamentId) == null)
+                {
+                    hasMissingTournament = true;
+                    break;
+                }
+            }
+
+            if (!hasMissingTournament)
+            {
+                return true;
+            }
+
+            var uiFinanceRoot = Traverse.Create(__instance).Field("uiFinanceRoot").GetValue<VisualElement>();
+            if (uiFinanceRoot == null)
+            {
+                return true;
+            }
+
+            Plugin.Log?.LogWarning("ShowFinanceSponsors: detected sponsor referencing missing/pruned tournament; rendering safely.");
+
+            SafeFillStars(uiFinanceRoot.Q<VisualElement>("FinanceTeamReputationStars"), team.GetReputationStars(), 0, 0, UIFunctions.StarsTooltipType.reputation);
+            SafeFillStars(uiFinanceRoot.Q<VisualElement>("FinanceBrandingCenterStars"), team.branding + 1, 0, 0, UIFunctions.StarsTooltipType.none);
+            int maxSponsorReputation = team.GetMaxSponsorReputation();
+            SafeFillStars(uiFinanceRoot.Q<VisualElement>("FinanceMaxSponsorStars"), maxSponsorReputation, 0, 0, UIFunctions.StarsTooltipType.none);
+            SetLabelText(uiFinanceRoot, "SponsorShirtTeamName", team.name);
+
+            var shirt = uiFinanceRoot.Q<VisualElement>(null, "sponsor-shirt");
+            if (shirt != null && team.colorData != null)
+            {
+                shirt.style.unityBackgroundImageTintColor = team.colorData.GetColor();
+            }
+            var shirtBack = uiFinanceRoot.Q<VisualElement>(null, "sponsor-shirt-back");
+            if (shirtBack != null && team.colorData != null)
+            {
+                shirtBack.style.unityBackgroundImageTintColor = team.colorData.GetColor();
+            }
+            var shirtTeamLogo = uiFinanceRoot.Q<VisualElement>(null, "sponsor-shirt-team-logo");
+            if (shirtTeamLogo != null)
+            {
+                team.FillLogo(shirtTeamLogo);
+            }
+
+            List<Sponsor> waitingOffers = team.sponsors.FindAll(x => x != null && !x.accepted);
+            List<VisualElement> slotElements = uiFinanceRoot.Query<VisualElement>(null, "sponsor-slot").ToList();
+            var usCulture = new CultureInfo("en-US");
+
+            for (int slot = 1; slot <= 3 && slot - 1 < slotElements.Count; slot++)
+            {
+                string className = "sponsor-shirt-corp-logo-" + slot;
+                VisualElement e = slotElements[slot - 1];
+                if (e == null) continue;
+                int currentSlot = slot;
+                Sponsor sponsor = team.sponsors.Find(x => x != null && x.accepted && x.slot == currentSlot);
+                if (sponsor != null)
+                {
+                    Tournament tournament = DataHandler.FindTournamentById(sponsor.bonusTournamentId);
+                    ToggleClass(e.Q<VisualElement>(null, "sponsor-slot-offer-button"), "hidden", true);
+                    ToggleClass(e.Q<VisualElement>(null, "sponsor-slot-info"), "hidden", false);
+                    var corpLogo = uiFinanceRoot.Q<VisualElement>(null, className);
+                    if (corpLogo != null)
+                    {
+                        corpLogo.RemoveFromClassList("hidden");
+                        corpLogo.style.backgroundImage = sponsor.GetLogo();
+                    }
+                    var slotLogo = e.Q<VisualElement>(null, "sponsor-slot-logo");
+                    if (slotLogo != null)
+                    {
+                        slotLogo.style.backgroundImage = sponsor.GetLogo();
+                    }
+                    SetLabelText(e, "SponsorSlotName", sponsor.name);
+                    SafeFillStars(e.Q<VisualElement>("SponsorSlotStars"), sponsor.reputation, 0, 0);
+                    SetLabelText(e, "SponsorSlotLength", sponsor.dealLength?.GetDateName(abbreviated: false, includeYear: true) ?? "");
+                    SetLabelText(e, "SponsorSlotMonthlyPayment", string.Format(usCulture, "{0:C0}", sponsor.fixedMonthlyContribution));
+                    SetLabelText(e, "SponsorSlotBonusPayment", string.Format(usCulture, "{0:C0}", sponsor.bonusPayout));
+
+                    var placementLabel = e.Q<Label>("SponsorSlotBonusConditionPlacement");
+                    var tournamentLabel = e.Q<Label>("SponsorSlotBonusConditionTournament");
+                    if (tournament != null)
+                    {
+                        if (placementLabel != null) placementLabel.text = tournament.GetSponsorObjectiveStringForPosition(sponsor.bonusPositionRequirement, shortened: false);
+                        if (tournamentLabel != null)
+                        {
+                            tournamentLabel.text = tournament.name;
+                            tournamentLabel.userData = tournament.id;
+                        }
+                    }
+                    else
+                    {
+                        if (placementLabel != null) placementLabel.text = "—";
+                        if (tournamentLabel != null)
+                        {
+                            tournamentLabel.text = "Concluded Event";
+                            tournamentLabel.userData = 0;
+                        }
+                    }
+                }
+                else
+                {
+                    ToggleClass(uiFinanceRoot.Q<VisualElement>(null, className), "hidden", true);
+                    var offerBtn = e.Q<VisualElement>(null, "sponsor-slot-offer-button");
+                    ToggleClass(offerBtn, "hidden", false);
+                    ToggleClass(e.Q<VisualElement>(null, "sponsor-slot-info"), "hidden", true);
+                    var alertContainer = e.Q<VisualElement>(null, "sponsor-offer-alert-container");
+                    if (waitingOffers.Count > 0)
+                    {
+                        ToggleClass(alertContainer, "hidden", false);
+                        SetLabelText(e, "SponsorOfferAlert", waitingOffers.Count.ToString());
+                        ToggleClass(offerBtn, "disabled", false);
+                    }
+                    else
+                    {
+                        ToggleClass(offerBtn, "disabled", true);
+                        ToggleClass(alertContainer, "hidden", true);
+                    }
+                }
+            }
+
+            if (waitingOffers.Count <= 0 || !includeWaitingOffers)
+            {
+                return false;
+            }
+
+            List<VisualElement> offerColumns = uiFinanceRoot.Query<VisualElement>(null, "sponsor-offer-column").ToList();
+            for (int i = 0; i <= 2 && i < offerColumns.Count; i++)
+            {
+                VisualElement col = offerColumns[i];
+                if (col == null) continue;
+                Sponsor offer = waitingOffers.Count > i ? waitingOffers[i] : null;
+                if (offer != null)
+                {
+                    col.RemoveFromClassList("hidden");
+                    var colLogo = col.Q<VisualElement>(null, "sponsor-offer-column-logo");
+                    if (colLogo != null)
+                    {
+                        colLogo.style.backgroundImage = offer.GetLogo();
+                    }
+                    SetLabelText(col, "SponsorOfferName", offer.name);
+                    SafeFillStars(col, offer.reputation, 0, 0);
+                    SetLabelText(col, "SponsorOfferLength", offer.dealLength?.GetDateName(abbreviated: false, includeYear: true) ?? "");
+                    SetLabelText(col, "SponsorOfferMonthlyPayment", string.Format(usCulture, "{0:C0}", offer.fixedMonthlyContribution));
+                    SetLabelText(col, "SponsorOfferBonusPayment", string.Format(usCulture, "{0:C0}", offer.bonusPayout));
+
+                    Tournament tournament2 = DataHandler.FindTournamentById(offer.bonusTournamentId);
+                    var placementLabel2 = col.Q<Label>("SponsorOfferBonusConditionPlacement");
+                    var tournamentLabel2 = col.Q<Label>("SponsorOfferBonusConditionTournament");
+                    if (tournament2 != null)
+                    {
+                        if (placementLabel2 != null) placementLabel2.text = tournament2.GetSponsorObjectiveStringForPosition(offer.bonusPositionRequirement, shortened: false);
+                        if (tournamentLabel2 != null)
+                        {
+                            tournamentLabel2.text = tournament2.name;
+                            tournamentLabel2.userData = tournament2.id;
+                        }
+                    }
+                    else
+                    {
+                        if (placementLabel2 != null) placementLabel2.text = "—";
+                        if (tournamentLabel2 != null)
+                        {
+                            tournamentLabel2.text = "Concluded Event";
+                            tournamentLabel2.userData = 0;
+                        }
+                    }
+
+                    SetLabelText(col, "SponsorOfferExpiry", offer.expiry?.GetDateName(abbreviated: false, includeYear: true) ?? "");
+                    var acceptEl = col.Q<VisualElement>("SponsorOfferAccept");
+                    if (acceptEl != null) acceptEl.userData = offer.id;
+                    var declineEl = col.Q<VisualElement>("SponsorOfferDecline");
+                    if (declineEl != null) declineEl.userData = offer.id;
+                }
+                else
+                {
+                    col.AddToClassList("hidden");
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// When RelaxQualifierOverlapHardStop is enabled, do not let a tournament's
+        /// own linked qualifier/target tournament trigger a LAN hard-stop overlap block.
+        /// </summary>
+        [HarmonyPatch(typeof(Team), nameof(Team.HasOverlappingHardStopTournament))]
+        [HarmonyPrefix]
+        public static void HasOverlappingHardStopTournament_Prefix(
+            TournamentStage baseTournamentStage,
+            ref List<Tournament> potentialOverlaps)
+        {
+            if (!ExtensionRegistry.ShouldRelaxOverlap() || baseTournamentStage == null || potentialOverlaps == null || potentialOverlaps.Count == 0)
+            {
+                return;
+            }
+
+            int baseTemplate = baseTournamentStage.parentTemplate;
+            List<Tournament> filtered = null;
+            for (int i = 0; i < potentialOverlaps.Count; i++)
+            {
+                var other = potentialOverlaps[i];
+                if (other != null && ExtensionRegistry.AreLinkedQualifierAndTarget(baseTemplate, other.template))
+                {
+                    if (filtered == null)
+                    {
+                        filtered = new List<Tournament>(potentialOverlaps.Count);
+                        for (int j = 0; j < i; j++)
+                        {
+                            filtered.Add(potentialOverlaps[j]);
+                        }
+                    }
+                    Plugin.LogVerbose($"Relaxing hard-stop overlap between linked templates {baseTemplate} <-> {other.template}.");
+                }
+                else if (filtered != null)
+                {
+                    filtered.Add(other);
+                }
+            }
+
+            if (filtered != null)
+            {
+                potentialOverlaps = filtered;
+            }
+        }
+
+        /// <summary>
+        /// Guards EmailFunctions.PopulateAndSendMail against NullReferenceExceptions when a team
+        /// receives a bye or advances into a bracket match whose opponent is still TBD (teamId == 0),
+        /// or when CheckForMatchLinksToHandle emits an unset email.type for doubleBracket stages.
+        /// </summary>
+        [HarmonyPatch(typeof(EmailFunctions), nameof(EmailFunctions.PopulateAndSendMail))]
+        [HarmonyPrefix]
+        public static bool PopulateAndSendMail_Prefix(Email email)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (email == null)
+            {
+                return false;
+            }
+
+            if (email.type == EmailFunctions.EmailType.tournamentStageMatchupsSet)
+            {
+                var match = DataHandler.FindMatchById(email.matchId);
+                if (match == null || match.team1Id <= 0 || match.team2Id <= 0)
+                {
+                    Plugin.LogVerbose($"[EmailGuard] Skipping tournamentStageMatchupsSet for match {email.matchId} (opponent still TBD).");
+                    return false;
+                }
+                return true;
+            }
+
+            if (email.type == EmailFunctions.EmailType.tournamentProgressSingleBracket ||
+                email.type == EmailFunctions.EmailType.tournamentProgressLeague ||
+                email.type == EmailFunctions.EmailType.tournamentProgressSwiss)
+            {
+                var m1 = DataHandler.FindMatchById(email.matchId);
+                var m2 = DataHandler.FindMatchById(email.match2Id);
+                if (m1 == null || m2 == null || m1.team1Id <= 0 || m1.team2Id <= 0 || m2.team1Id <= 0 || m2.team2Id <= 0)
+                {
+                    Plugin.LogVerbose($"[EmailGuard] Skipping {email.type} (match1={email.matchId}, match2={email.match2Id}; TBD opponent).");
+                    return false;
+                }
+                return true;
+            }
+
+            if (email.type == (EmailFunctions.EmailType)0 && email.tournamentStageId > 0 && email.matchId > 0)
+            {
+                var m2 = DataHandler.FindMatchById(email.match2Id);
+                if (m2 != null && m2.team1Id > 0 && m2.team2Id > 0)
+                {
+                    email.type = EmailFunctions.EmailType.tournamentProgressSingleBracket;
+                    return true;
+                }
+                Plugin.LogVerbose($"[EmailGuard] Skipping unset email.type for doubleBracket stage {email.tournamentStageId} (match2={email.match2Id} TBD).");
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Prevents Team.GetNextMatch from returning a bye match whose opponent slot is still TBD (0),
+        /// which crashes DashboardManager.UpdateTopBarNextEvent on save load and during play.
+        /// </summary>
+        [HarmonyPatch(typeof(Team), nameof(Team.GetNextMatch))]
+        [HarmonyPostfix]
+        public static void GetNextMatch_ExcludeTbdOpponent_Postfix(Team __instance, ref Match __result)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return;
+            }
+            if (__instance == null || __result == null)
+            {
+                return;
+            }
+            if (__result.team1Id > 0 && __result.team2Id > 0)
+            {
+                return;
+            }
+
+            var readyMatches = DataHandler.matches?.matches?.FindAll(x =>
+                x != null &&
+                x.ContainsTeam(__instance.id) &&
+                !x.IsFinished() &&
+                x.team1Id > 0 &&
+                x.team2Id > 0);
+
+            if (readyMatches != null && readyMatches.Count > 1)
+            {
+                readyMatches.Sort((m1, m2) =>
+                {
+                    var d1 = m1.datetime;
+                    var d2 = m2.datetime;
+                    if (d1 == null && d2 == null) return 0;
+                    if (d1 == null) return 1;
+                    if (d2 == null) return -1;
+                    int cmp = d1.year.CompareTo(d2.year);
+                    if (cmp != 0) return cmp;
+                    cmp = d1.month.CompareTo(d2.month);
+                    if (cmp != 0) return cmp;
+                    cmp = d1.day.CompareTo(d2.day);
+                    return cmp != 0 ? cmp : d1.hour.CompareTo(d2.hour);
+                });
+            }
+
+            __result = (readyMatches != null && readyMatches.Count > 0) ? readyMatches[0] : null;
+            if (DataHandler.profile != null && __instance.id == DataHandler.profile.team)
+            {
+                DataHandler.profile.nextMatchId = __result != null ? __result.id : 0;
+            }
+
+            Plugin.LogVerbose($"[GetNextMatchGuard] Filtered TBD-opponent bye match for team {__instance.id}; next ready match id={__result?.id ?? 0}.");
+        }
+    }
+}

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>BetterTransfers</AssemblyName>
+    <RootNamespace>BetterTransfers</RootNamespace>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <Import Project="..\CSManagerPlugin.props" />
+
+</Project>

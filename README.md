@@ -15,11 +15,22 @@ A modular suite of **4 independent, drop-in BepInEx 5 plugins** for **CS Manager
 
 ---
 
-## Build & Unit Tests
+## Installation (For Players)
+
+1. Install **BepInEx 5.4.x (`win_x64`)** from [BepInEx Releases](https://github.com/BepInEx/BepInEx/releases) into your `CS Manager` game folder (next to `CS Manager.exe`).
+2. Download `CSManagerMods-v0.1.0-All.zip` (or any individual mod zip) from the **Releases** page.
+3. Extract the zip and **double-click `Install.bat`** — it auto-detects your Steam `CS Manager` folder and lets you install all mods, pick individual mods, or uninstall cleanly. *(Manual option: drag the `BepInEx` folder straight into your `CS Manager` folder.)*
+
+---
+
+## Build, Release Packaging & Unit Tests
 
 ```powershell
 # Build & auto-deploy all 4 DLLs to BepInEx/plugins/<PluginName>/
 dotnet build CSManagerMods.sln -c Release
+
+# Package ready-to-upload release folder (All-in-One + 4 individual zips with Install.bat)
+powershell -ExecutionPolicy Bypass -File .\package-release.ps1 -Version 0.1.0
 
 # Run pure-logic unit tests across all 4 plugins (no Unity runtime needed)
 dotnet run --project TournamentExpansion.Tests\TournamentExpansion.Tests.csproj -c Release --no-restore

@@ -496,5 +496,73 @@ namespace TournamentExpansion.Patches
                 LowerBracket = m.lowerBracket
             };
         }
+
+        /// <summary>
+        /// Fixes vanilla TournamentStage.SeedParticipants ignoring previous-stage placements
+        /// when parentTemplate &lt;= 5 (e.g. BLAST Premier = 5, European Pro League = 4).
+        /// </summary>
+        [HarmonyPatch(typeof(TournamentStage), nameof(TournamentStage.SeedParticipants))]
+        [HarmonyPrefix]
+        public static bool SeedParticipants_Prefix(TournamentStage __instance)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (__instance == null || __instance.participants == null || __instance.stage <= 1)
+            {
+                return true;
+            }
+
+            Tournament parent = __instance.GetParentTournament();
+            var prevStages = parent?.GetStages(__instance.stage - 1);
+
+            __instance.participants.Sort((tp1, tp2) =>
+            {
+                int cmp = tp1.method.CompareTo(tp2.method);
+                if (cmp != 0)
+                {
+                    return cmp;
+                }
+
+                if (tp1.method == TournamentParticipant.Method.tournament && prevStages != null && prevStages.Count > 0)
+                {
+                    TournamentStage s1 = prevStages.Count == 1
+                        ? prevStages[0]
+                        : prevStages.Find(x => x != null && x.IsTeamInTournamentStage(tp1.teamId));
+                    TournamentStage s2 = prevStages.Count == 1
+                        ? prevStages[0]
+                        : prevStages.Find(x => x != null && x.IsTeamInTournamentStage(tp2.teamId));
+
+                    if (s1 != null && s2 != null)
+                    {
+                        int pos1 = s1.GetPositionOfTeam(tp1.teamId, allowTemporaryPosition: false, limitToGroup: false);
+                        int pos2 = s2.GetPositionOfTeam(tp2.teamId, allowTemporaryPosition: false, limitToGroup: false);
+                        if (pos1 > 0 && pos2 > 0)
+                        {
+                            cmp = pos1.CompareTo(pos2);
+                            if (cmp != 0)
+                            {
+                                return cmp;
+                            }
+                        }
+                    }
+                }
+
+                Team t1 = DataHandler.FindTeamById(tp1.teamId);
+                Team t2 = DataHandler.FindTeamById(tp2.teamId);
+                int pts1 = t1 != null ? t1.GetTotalRankingPoints().totalPoints : 0;
+                int pts2 = t2 != null ? t2.GetTotalRankingPoints().totalPoints : 0;
+                return pts2.CompareTo(pts1);
+            });
+
+            for (int i = 0; i < __instance.participants.Count; i++)
+            {
+                __instance.participants[i].seed = i + 1;
+            }
+
+            Plugin.LogVerbose($"SeedParticipants_Prefix seeded stage {__instance.id} (template {__instance.parentTemplate}, stage {__instance.stage}) using previous-stage placements.");
+            return false;
+        }
     }
 }

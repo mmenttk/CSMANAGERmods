@@ -21,7 +21,7 @@ if not exist "%PLUGIN_SRC%" (
 
 rem --- Detect which mods are bundled in this package ---
 set "MOD_COUNT=0"
-for %%M in (TournamentExpansion BetterRatingsAndAwards BetterTransfers MatchEngineFixesAndBalance) do (
+for %%M in (TournamentExpansion BetterRatingsAndAwards BetterTransfers MatchEngineFixesAndBalance MR15Mode) do (
     if exist "%PLUGIN_SRC%\%%M\%%M.dll" (
         set /a MOD_COUNT+=1
         set "MOD_!MOD_COUNT!=%%M"

@@ -20,6 +20,7 @@ namespace BetterRatingsAndAwards
         internal static ConfigEntry<bool> EnableMod { get; private set; }
         internal static ConfigEntry<bool> EnableRating21Maths { get; private set; }
         internal static ConfigEntry<bool> EnableWeightedMvpAndTop20 { get; private set; }
+        internal static ConfigEntry<bool> EnableDynamicMvpEvp { get; private set; }
         internal static ConfigEntry<bool> VerboseLogging { get; private set; }
 
         private Harmony _harmony;
@@ -35,6 +36,8 @@ namespace BetterRatingsAndAwards
                 "Replace vanilla Rating 1.0 with recalibrated HLTV Rating 2.1-style maths (normalized assists, ADR, KAST, multi-kill & opening Impact).");
             EnableWeightedMvpAndTop20 = Config.Bind("Awards", "EnableWeightedMvpAndTop20", true,
                 "Enable prestige-tiered MVP/EVP weights, playoff-weighted performance MVP selection, and balanced HLTV-style Top 20 Players of the Year.");
+            EnableDynamicMvpEvp = Config.Bind("Awards", "EnableDynamicMvpEvp", true,
+                "Dynamically determine MVP/EVP eligibility and EVP counts from tournament field strength (Top-10/Top-20 teams), annual big-event calendar density, and actual player performance merit.");
             VerboseLogging = Config.Bind("Debug", "VerboseLogging", false,
                 "Emit detailed diagnostic logs for ratings, MVP/EVP selection, and Top 20 calculations.");
 

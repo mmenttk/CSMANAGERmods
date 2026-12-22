@@ -20,6 +20,7 @@
     <Compile Include="..\BetterRatingsAndAwards\src\Core\RatingAndAwardsLogic.cs" Link="BetterRatingsAndAwards\RatingAndAwardsLogic.cs" />
     <Compile Include="..\BetterTransfers\src\Core\AiTransferLogic.cs" Link="BetterTransfers\AiTransferLogic.cs" />
     <Compile Include="..\MatchEngineFixesAndBalance\src\Core\MatchBalanceLogic.cs" Link="MatchEngineFixesAndBalance\MatchBalanceLogic.cs" />
+    <Compile Include="..\MR15Mode\src\Core\MrFormatLogic.cs" Link="MR15Mode\MrFormatLogic.cs" />
   </ItemGroup>
 
 </Project>

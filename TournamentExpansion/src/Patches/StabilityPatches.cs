@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using HarmonyLib;
 using TournamentExpansion.Core;
 using UnityEngine.UIElements;
@@ -140,6 +142,7 @@ namespace TournamentExpansion.Patches
                         {
                             tournamentLabel.text = tournament.name;
                             tournamentLabel.userData = tournament.id;
+                            tournamentLabel.pickingMode = PickingMode.Position;
                         }
                     }
                     else
@@ -149,6 +152,7 @@ namespace TournamentExpansion.Patches
                         {
                             tournamentLabel.text = "Concluded Event";
                             tournamentLabel.userData = 0;
+                            tournamentLabel.pickingMode = PickingMode.Ignore;
                         }
                     }
                 }
@@ -208,6 +212,7 @@ namespace TournamentExpansion.Patches
                         {
                             tournamentLabel2.text = tournament2.name;
                             tournamentLabel2.userData = tournament2.id;
+                            tournamentLabel2.pickingMode = PickingMode.Position;
                         }
                     }
                     else
@@ -217,6 +222,7 @@ namespace TournamentExpansion.Patches
                         {
                             tournamentLabel2.text = "Concluded Event";
                             tournamentLabel2.userData = 0;
+                            tournamentLabel2.pickingMode = PickingMode.Ignore;
                         }
                     }
 
@@ -233,6 +239,197 @@ namespace TournamentExpansion.Patches
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Auto-heals existing saves (like pontere.json / ponterebroke.json) where a sponsor references
+        /// a pruned/missing tournament ID, and installs a TrickleDown click guard on sponsor tournament
+        /// labels so vanilla's MouseUpEvent callback can never NRE on missing tournament IDs.
+        /// </summary>
+        [HarmonyPatch(typeof(DashboardManager), "Start")]
+        [HarmonyPostfix]
+        public static void DashboardManager_Start_RepairAndGuardSponsors_Postfix(DashboardManager __instance)
+        {
+            if (!ExtensionRegistry.ShouldGuardSponsors())
+            {
+                return;
+            }
+
+            try
+            {
+                RepairDanglingSponsorsInActiveSave();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogError($"[SponsorRepair] Error repairing dangling sponsors: {ex}");
+            }
+
+            try
+            {
+                var uiFinanceRoot = Traverse.Create(__instance).Field("uiFinanceRoot").GetValue<VisualElement>();
+                if (uiFinanceRoot == null)
+                {
+                    return;
+                }
+
+                foreach (var lbl in uiFinanceRoot.Query<Label>("SponsorOfferBonusConditionTournament").ToList())
+                {
+                    if (lbl != null)
+                    {
+                        lbl.UnregisterCallback<MouseUpEvent>(GuardSponsorTournamentClick, TrickleDown.TrickleDown);
+                        lbl.RegisterCallback<MouseUpEvent>(GuardSponsorTournamentClick, TrickleDown.TrickleDown);
+                    }
+                }
+                foreach (var lbl in uiFinanceRoot.Query<Label>("SponsorSlotBonusConditionTournament").ToList())
+                {
+                    if (lbl != null)
+                    {
+                        lbl.UnregisterCallback<MouseUpEvent>(GuardSponsorTournamentClick, TrickleDown.TrickleDown);
+                        lbl.RegisterCallback<MouseUpEvent>(GuardSponsorTournamentClick, TrickleDown.TrickleDown);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogError($"[SponsorRepair] Error installing sponsor click guard: {ex}");
+            }
+        }
+
+        private static void GuardSponsorTournamentClick(MouseUpEvent evt)
+        {
+            if (!(evt?.currentTarget is Label lbl))
+            {
+                return;
+            }
+
+            if (!(lbl.userData is int tid) || tid <= 0)
+            {
+                evt.StopImmediatePropagation();
+                evt.StopPropagation();
+                return;
+            }
+
+            Tournament t = DataHandler.FindTournamentById(tid);
+            if (t == null)
+            {
+                evt.StopImmediatePropagation();
+                evt.StopPropagation();
+                return;
+            }
+
+            var stages = t.GetAllStages();
+            if (stages == null || stages.Count == 0)
+            {
+                evt.StopImmediatePropagation();
+                evt.StopPropagation();
+            }
+        }
+
+        private static void RepairDanglingSponsorsInActiveSave()
+        {
+            var teams = DataHandler.teams?.teams;
+            var tournaments = DataHandler.tournaments?.tournaments;
+            if (teams == null || tournaments == null)
+            {
+                return;
+            }
+
+            List<Tournament> liveWithStages = null;
+            int repairedCount = 0;
+
+            foreach (var team in teams)
+            {
+                if (team?.sponsors == null || team.sponsors.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (var sponsor in team.sponsors)
+                {
+                    if (sponsor == null || sponsor.bonusTournamentId <= 0)
+                    {
+                        continue;
+                    }
+                    if (DataHandler.FindTournamentById(sponsor.bonusTournamentId) != null)
+                    {
+                        continue;
+                    }
+
+                    if (liveWithStages == null)
+                    {
+                        liveWithStages = tournaments
+                            .Where(t =>
+                            {
+                                if (t == null || t.outdated) return false;
+                                try
+                                {
+                                    var st = t.GetAllStages();
+                                    return st != null && st.Count > 0;
+                                }
+                                catch
+                                {
+                                    return false;
+                                }
+                            })
+                            .ToList();
+                    }
+
+                    if (liveWithStages.Count == 0)
+                    {
+                        break;
+                    }
+
+                    var usedIds = new HashSet<int>(
+                        team.sponsors
+                            .Where(s => s != null && s != sponsor && s.bonusTournamentId > 0)
+                            .Select(s => s.bonusTournamentId));
+
+                    Tournament replacement = null;
+                    if (sponsor.potentialBonusTournamentTemplate > 0)
+                    {
+                        replacement = liveWithStages.FirstOrDefault(t =>
+                            t.template == sponsor.potentialBonusTournamentTemplate && !usedIds.Contains(t.id));
+                    }
+                    if (replacement == null)
+                    {
+                        List<int> repRange = null;
+                        try { repRange = sponsor.GetTournamentReputationRange(); } catch { }
+                        int targetRep = sponsor.reputation * 2;
+                        replacement = liveWithStages
+                            .Where(t => !usedIds.Contains(t.id))
+                            .OrderBy(t => repRange != null && repRange.Contains(t.reputation) ? 0 : 1)
+                            .ThenBy(t => Math.Abs(t.reputation - targetRep))
+                            .FirstOrDefault();
+                    }
+                    if (replacement == null)
+                    {
+                        replacement = liveWithStages[0];
+                    }
+
+                    sponsor.bonusTournamentId = replacement.id;
+                    sponsor.potentialBonusTournamentTemplate = replacement.template;
+                    try
+                    {
+                        var endDt = replacement.GetEndDatetime();
+                        if (endDt != null)
+                        {
+                            var newDealEnd = endDt.Clone();
+                            newDealEnd.AddMonth();
+                            sponsor.dealLength = newDealEnd;
+                        }
+                    }
+                    catch
+                    {
+                        // Leave existing dealLength untouched if tournament end date cannot be resolved.
+                    }
+                    repairedCount++;
+                }
+            }
+
+            if (repairedCount > 0)
+            {
+                Plugin.Log?.LogInfo($"[SponsorRepair] Retargeted {repairedCount} sponsor(s) referencing missing/pruned tournaments to live events.");
+            }
         }
 
         /// <summary>

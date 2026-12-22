@@ -728,8 +728,10 @@ namespace TournamentExpansion.Patches
 
                     if (lbMatches.Count > 0)
                     {
+                        bool hasDecider = lbMatches.Any(m => ExtensionRegistry.GetMatchRoute(m.id)?.isGslDecider == true);
+                        string lbTitle = (isGsl && hasDecider) ? "LOWER / DECIDER BRACKET" : "LOWER BRACKET";
                         RenderBracketSection(__instance, standingsRoot, bracketAsset, tournamentStage, currentGroup,
-                            lbMatches, isGsl ? "LOWER / DECIDER BRACKET" : "LOWER BRACKET",
+                            lbMatches, lbTitle,
                             r => GetBracketSectionRoundLabel(lbMatches, r, true, isGsl),
                             showOrg, showMatch, effectiveMaxRounds, addTopMargin: true);
                     }

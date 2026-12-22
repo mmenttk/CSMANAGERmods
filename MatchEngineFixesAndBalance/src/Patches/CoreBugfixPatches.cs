@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+using MatchEngineFixesAndBalance.Core;
 using UnityEngine;
 
 namespace MatchEngineFixesAndBalance.Patches
@@ -17,10 +18,47 @@ namespace MatchEngineFixesAndBalance.Patches
         private static readonly FieldInfo PlayersInCoverField =
             AccessTools.Field(typeof(SimulationManager), "playersInCover");
 
+        private static readonly FieldInfo LanesOfPlayersField =
+            AccessTools.Field(typeof(SimulationManager), "lanesOfPlayers");
+
+        private static readonly FieldInfo StageField =
+            AccessTools.Field(typeof(SimulationManager), "stage");
+
+        private const int PostPlantStageValue = 5;
+
         private static readonly Dictionary<int, (int flasherId, int mapId, int roundNum)> LastFlasherByVictimId =
             new Dictionary<int, (int, int, int)>();
 
         private static bool IsModActive => Plugin.EnableMod == null || Plugin.EnableMod.Value;
+
+        internal static bool IsPrePlant()
+        {
+            if (StageField == null)
+            {
+                return true;
+            }
+            object stageVal = StageField.GetValue(null);
+            return stageVal == null || Convert.ToInt32(stageVal) != PostPlantStageValue;
+        }
+
+        internal static float GetLaneDefendDifficulty(Map map, MatchEngineZone.Lane lane)
+        {
+            if (map == null)
+            {
+                return 5f;
+            }
+            switch (lane)
+            {
+                case MatchEngineZone.Lane.a:
+                    return map.aLaneDefendDifficulty;
+                case MatchEngineZone.Lane.b:
+                    return map.bLaneDefendDifficulty;
+                case MatchEngineZone.Lane.mid:
+                    return map.midLaneDefendDifficulty;
+                default:
+                    return 5f;
+            }
+        }
 
         // ===== Bug 1 — CRITICAL (Quick Sim): 1v1 Gauntlet / Zero Trade-Fragging =====
         [HarmonyPatch(typeof(SimulationManager), "GetPlayersForFightRound")]
@@ -39,7 +77,8 @@ namespace MatchEngineFixesAndBalance.Patches
                 return true;
             }
 
-            int maxCount = round <= 1 ? 2 : players.Count;
+            bool balanceSide = Plugin.BalanceQuickSimSideAdvantage == null || Plugin.BalanceQuickSimSideAdvantage.Value;
+            int maxCount = round <= 1 ? 2 : (balanceSide ? 3 : players.Count);
             var res = new List<BaseMatchPlayer>(Math.Min(maxCount, players.Count));
             foreach (var p in players)
             {
@@ -55,7 +94,7 @@ namespace MatchEngineFixesAndBalance.Patches
         // ===== Bug 2 — HIGH (Quick Sim): Cover Roll Immediately Overwritten with false =====
         [HarmonyPatch(typeof(SimulationManager), "DoIsPlayerInCover")]
         [HarmonyPrefix]
-        public static bool DoIsPlayerInCover_Prefix(BaseMatchPlayer player)
+        public static bool DoIsPlayerInCover_Prefix(BaseMatchPlayer player, bool isEffectivelyAttacking)
         {
             if (!IsModActive || (Plugin.FixQuickSimCoverRoll != null && !Plugin.FixQuickSimCoverRoll.Value))
             {
@@ -72,9 +111,23 @@ namespace MatchEngineFixesAndBalance.Patches
                 return true;
             }
 
-            float chance = player.currentSkills.movement / 160f
-                + player.currentSkills.overview / 160f
-                + player.currentSkills.decisions / 80f;
+            bool applySideBalance = Plugin.BalanceQuickSimSideAdvantage == null || Plugin.BalanceQuickSimSideAdvantage.Value;
+            bool applyMapBalance = (Plugin.EnableQuickSimMapSideBalance == null || Plugin.EnableQuickSimMapSideBalance.Value) && IsPrePlant();
+            float laneDiff = 5f;
+            if (applyMapBalance && LanesOfPlayersField?.GetValue(null) is Dictionary<BaseMatchPlayer, MatchEngineZone.Lane> laneDict
+                && laneDict.TryGetValue(player, out var lane))
+            {
+                laneDiff = GetLaneDefendDifficulty(SimulationManager.map, lane);
+            }
+
+            float chance = MatchBalanceLogic.ComputeQuickSimCoverChance(
+                player.currentSkills.movement,
+                player.currentSkills.overview,
+                player.currentSkills.decisions,
+                isEffectivelyAttacking,
+                applySideBalance,
+                laneDiff,
+                applyMapBalance);
             dict[player] = UnityEngine.Random.value <= chance;
             return false;
         }
@@ -110,8 +163,8 @@ namespace MatchEngineFixesAndBalance.Patches
             {
                 if (p?.moodChangesFromRounds != null && p.moodChangesFromRounds.Count > 0)
                 {
-                    // Keep up to the 6 most recent rounds so momentum decays naturally over time
-                    int count = Math.Min(6, p.moodChangesFromRounds.Count);
+                    // Keep up to the 3 most recent rounds so momentum decays naturally without runaway streaks
+                    int count = Math.Min(3, p.moodChangesFromRounds.Count);
                     state[p] = p.moodChangesFromRounds.GetRange(0, count);
                 }
             }
@@ -142,40 +195,63 @@ namespace MatchEngineFixesAndBalance.Patches
         public static void DoShootingChance_WireUtility_Prefix(
             List<BaseMatchPlayer> attackersInRound,
             List<BaseMatchPlayer> defendersInRound,
+            MatchEngineZone.Lane lane,
             ref float attackUtilityScore,
             ref float defenseUtilityScore)
         {
-            if (!IsModActive || (Plugin.FixQuickSimUtilityInFights != null && !Plugin.FixQuickSimUtilityInFights.Value))
+            if (!IsModActive)
             {
                 return;
             }
 
-            if (attackUtilityScore == 0f && attackersInRound != null)
+            bool wireUtil = Plugin.FixQuickSimUtilityInFights == null || Plugin.FixQuickSimUtilityInFights.Value;
+            if (wireUtil)
             {
-                attackUtilityScore = ComputeCarriedUtilityScore(attackersInRound);
+                if (attackUtilityScore == 0f && attackersInRound != null)
+                {
+                    attackUtilityScore = ComputeCarriedUtilityScore(attackersInRound);
+                }
+                if (defenseUtilityScore == 0f && defendersInRound != null)
+                {
+                    defenseUtilityScore = ComputeCarriedUtilityScore(defendersInRound);
+                }
             }
-            if (defenseUtilityScore == 0f && defendersInRound != null)
+
+            bool applySideBalance = Plugin.BalanceQuickSimSideAdvantage == null || Plugin.BalanceQuickSimSideAdvantage.Value;
+            bool applyMapBalance = Plugin.EnableQuickSimMapSideBalance == null || Plugin.EnableQuickSimMapSideBalance.Value;
+            if (applySideBalance || applyMapBalance)
             {
-                defenseUtilityScore = ComputeCarriedUtilityScore(defendersInRound);
+                bool isPrePlant = IsPrePlant();
+                float laneDiff = GetLaneDefendDifficulty(SimulationManager.map, lane);
+                var (defHold, atkHold) = MatchBalanceLogic.ComputeQuickSimHoldUtilityAdjustments(
+                    isPrePlant, applySideBalance, laneDiff, applyMapBalance);
+                defenseUtilityScore = Mathf.Clamp(defenseUtilityScore + defHold, 0f, 12f);
+                attackUtilityScore = Mathf.Clamp(attackUtilityScore + atkHold, 0f, 10f);
             }
         }
 
         private static float ComputeCarriedUtilityScore(List<BaseMatchPlayer> players)
         {
-            float score = 0f;
+            float rawSum = 0f;
+            int aliveCount = 0;
             foreach (var p in players)
             {
                 if (p == null || p.IsDead() || p.currentSkills == null) continue;
+                aliveCount++;
                 float nades = p.flashes * 0.45f
                     + (p.hasSmoke ? 0.55f : 0f)
                     + (p.hasIncendiary ? 0.45f : 0f)
                     + (p.hasFrag ? 0.35f : 0f);
                 if (nades > 0f)
                 {
-                    score += nades * Mathf.Clamp(p.currentSkills.utility / 20f, 0.25f, 1.0f);
+                    rawSum += nades * Mathf.Clamp(p.currentSkills.utility / 20f, 0.25f, 1.0f);
                 }
             }
-            return Mathf.Clamp(score, 0f, 6f);
+
+            bool normalize = Plugin.BalanceQuickSimSideAdvantage == null || Plugin.BalanceQuickSimSideAdvantage.Value;
+            return normalize
+                ? MatchBalanceLogic.ComputeNormalizedUtilityScore(rawSum, aliveCount)
+                : Mathf.Clamp(rawSum, 0f, 6f);
         }
 
         // ===== Bug 6 (Tracker) — Record last flash thrower per blinded enemy in 2D matches =====
@@ -283,7 +359,7 @@ namespace MatchEngineFixesAndBalance.Patches
                 return;
             }
 
-            float floor = __instance.skills.composure * 1.5f + 15f; // e.g., 20 composure -> >= 45 mood floor
+            float floor = MatchBalanceLogic.ComputeComposureMoodFloor(__instance.skills.composure);
             if (__result < floor)
             {
                 __result = floor;

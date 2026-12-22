@@ -1,6 +1,6 @@
 # CS Manager Mods Suite (BepInEx 5 + Harmony 2)
 
-A modular suite of **4 independent, drop-in BepInEx 5 plugins** for **CS Manager (`1.12013`, Unity `6000.0.71f1`, Mono x64)** sharing a single root solution ([CSManagerMods.sln](CSManagerMods.sln)) and zero cross-plugin dependencies.
+A modular suite of **5 independent, drop-in BepInEx 5 plugins** for **CS Manager (`1.12013`, Unity `6000.0.71f1`, Mono x64)** sharing a single root solution ([CSManagerMods.sln](CSManagerMods.sln)) and zero cross-plugin dependencies.
 
 ---
 
@@ -12,6 +12,7 @@ A modular suite of **4 independent, drop-in BepInEx 5 plugins** for **CS Manager
 | **[BetterRatingsAndAwards](BetterRatingsAndAwards/)** | `com.csmanager.betterratings.cfg` | Recalibrated HLTV Rating 2.1-style maths (normalized `27`-dmg assists, non-double-counted Impact, `All maps` 13-field aggregation), prestige-tiered MVP/EVP selection with playoff weighting, and balanced HLTV-style Top 20 Players of the Year. Standalone (reads optional `awardRules` / `majorOverrides.template` from `tournament_extensions.json` if present). |
 | **[BetterTransfers](BetterTransfers/)** | `com.csmanager.bettertransfers.cfg` | Fixes vanilla `Team.GetCommonPlayerScore` (`absoluteNumber: true` bug that rewarded below-ideal skill & triggered `+12` bargain exploits), fixes `Team.FillPlayerTransferInterests` sniper/role-score typos, adds `CalmAiVultures` downgrade-signing guard, mid-tournament user-team raid protection, plus optional `ProtectUserStarters` / `FreezeAllAiTransfers`. |
 | **[MatchEngineFixesAndBalance](MatchEngineFixesAndBalance/)** | `com.csmanager.matchenginefixes.cfg` | Confirmed `1.12013` core & Quick Sim bugfixes (Bugs 1–10: multi-man fights, cover roll, round momentum, utility in fights, sniper kills, flash assists, composure floor, skill cap `20`, timeout hijack, 2D LOS hesitation) + **Realistic Match Variance / Anti-Snowball** (dampens mood/cohesion/mapComfort/burnout cliffs, centers `consistency` around `1.0`, optional removal of silent `-10%` IGL nerf, compresses `CheckIfBulletHits` skill multiplier). |
+| **[MR15Mode](MR15Mode/)** | `com.csmanager.mr15mode.cfg` | Brings back classic CS:GO **MR15** (15-round halves, first to 16, MR3 OT at 15–15 with configurable `$10,000` OT cash and optional `$1400` pre-2019 loss bonus) across Quick Sim, 2D Match Engine, economy resets, timelines, and live odds. Toggle **MR15** and **OT start cash (`$10,000` / `$16,000`)** directly in-game under **Settings → Match Engine**. Stats stay clean automatically (per-round calculations divide by `baseMatchRounds.Count`), with mid-save fallback for pre-existing finished MR12 maps. |
 
 ---
 
@@ -26,13 +27,13 @@ A modular suite of **4 independent, drop-in BepInEx 5 plugins** for **CS Manager
 ## Build, Release Packaging & Unit Tests
 
 ```powershell
-# Build & auto-deploy all 4 DLLs to BepInEx/plugins/<PluginName>/
+# Build & auto-deploy all 5 DLLs to BepInEx/plugins/<PluginName>/
 dotnet build CSManagerMods.sln -c Release
 
-# Package ready-to-upload release folder (All-in-One + 4 individual zips with Install.bat)
+# Package ready-to-upload release folder (All-in-One + 5 individual zips with Install.bat)
 powershell -ExecutionPolicy Bypass -File .\package-release.ps1 -Version 0.1.0
 
-# Run pure-logic unit tests across all 4 plugins (no Unity runtime needed)
+# Run pure-logic unit tests across all 5 plugins (no Unity runtime needed)
 dotnet run --project TournamentExpansion.Tests\TournamentExpansion.Tests.csproj -c Release --no-restore
 ```
 
@@ -60,6 +61,11 @@ See [tournament_extensions.example.json](tournament_extensions.example.json) for
 
 ## Default Key Toggles
 
+- **`MR15Mode`**:
+  - `Format.RoundsPerHalf = 15` (first to 16)
+  - `Format.OvertimeRoundsPerHalf = 3` (MR3 OT)
+  - `Economy.OvertimeStartMoney = 10000`
+  - `Economy.ClassicLossBonusStart = false` (`$1900` default; `true` = `$1400`)
 - **`MatchEngineFixesAndBalance` (`RealisticMatchVariance`)**:
   - `EnableAntiSnowballVariance = true`
   - `RemoveIglSkillNerf = true`

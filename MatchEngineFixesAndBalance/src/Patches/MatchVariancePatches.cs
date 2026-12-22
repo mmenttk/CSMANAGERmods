@@ -9,13 +9,49 @@ namespace MatchEngineFixesAndBalance.Patches
     /// Realistic Match Variance / Anti-Snowball patches:
     /// - Dampens UpdateCurrentSkills mood/cohesion/mapComfort/burnout cliffs and centers consistency around 1.0
     /// - Optionally removes the silent -10% non-mental skill nerf on IGLs
-    /// - Dampens GetMoodFromRounds snowball swings
-    /// - Compresses CheckIfBulletHits skill multiplier from [0.78, 1.15] to [0.86, 1.09]
+    /// - Dampens GetMoodFromRounds by 0.20x in Quick Sim only so 2D mood drops visibly and AI timeouts (< 70 avg mood) trigger naturally
+    /// - Compresses CheckIfBulletHits skill multiplier from [0.78, 1.15] to [0.90, 1.06], adds Quick Sim close-quarters eco distance scaling, and adds symmetric per-round execution variance
     /// </summary>
     [HarmonyPatch]
     public static class MatchVariancePatches
     {
         private static bool IsModActive => Plugin.EnableMod == null || Plugin.EnableMod.Value;
+
+        private static int _cachedRoundMapId;
+        private static int _cachedRoundNumber;
+        private static int _cachedRoundSeed;
+        private static float _cachedAtkRoundFactor = 1f;
+        private static float _cachedDefRoundFactor = 1f;
+
+        private static float GetQuickSimRoundExecutionFactor(bool isAttacking)
+        {
+            if (MatchEngineUtil.matchEngineMap != null)
+            {
+                return 1f;
+            }
+            if (Plugin.EnableAntiSnowballVariance != null && !Plugin.EnableAntiSnowballVariance.Value)
+            {
+                return 1f;
+            }
+
+            var map = MatchUtil.activeMatchMap;
+            var round = map?.GetActiveBaseMatchRound();
+            if (map == null || round == null)
+            {
+                return 1f;
+            }
+
+            if (map.mapId != _cachedRoundMapId || round.number != _cachedRoundNumber || round.seed != _cachedRoundSeed)
+            {
+                _cachedRoundMapId = map.mapId;
+                _cachedRoundNumber = round.number;
+                _cachedRoundSeed = round.seed;
+                _cachedAtkRoundFactor = MatchBalanceLogic.ComputeQuickSimRoundExecutionFactor(UnityEngine.Random.value);
+                _cachedDefRoundFactor = MatchBalanceLogic.ComputeQuickSimRoundExecutionFactor(UnityEngine.Random.value);
+            }
+
+            return isAttacking ? _cachedAtkRoundFactor : _cachedDefRoundFactor;
+        }
 
         [HarmonyPatch(typeof(BaseMatchPlayer), nameof(BaseMatchPlayer.UpdateCurrentSkills))]
         [HarmonyPrefix]
@@ -130,9 +166,14 @@ namespace MatchEngineFixesAndBalance.Patches
 
         [HarmonyPatch(typeof(BaseMatchPlayer), nameof(BaseMatchPlayer.GetMoodFromRounds))]
         [HarmonyPostfix]
-        public static void GetMoodFromRounds_Postfix(ref float __result)
+        public static void GetMoodFromRounds_QuickSimOnly_Postfix(ref float __result)
         {
             if (!IsModActive || (Plugin.EnableAntiSnowballVariance != null && !Plugin.EnableAntiSnowballVariance.Value))
+            {
+                return;
+            }
+            // CRITICAL: Do NOT dampen 2D match mood so visible mood drops and AI <70 timeout triggers work naturally.
+            if (MatchEngineUtil.matchEngineMap != null)
             {
                 return;
             }
@@ -183,8 +224,11 @@ namespace MatchEngineFixesAndBalance.Patches
 
             float shootRecoil = __instance.recoilFactorFromShooting;
             float minBase = bestWeaponCarried.accuracy / 400f;
-            float sniperScale = (bestWeaponCarried.type == Weapon.Type.sniper) ? 0.2f : 1f;
-            float effDist = distanceToTarget * sniperScale;
+            bool isQuickSim = MatchEngineUtil.matchEngineMap == null;
+            bool isSniper = bestWeaponCarried.type == Weapon.Type.sniper;
+            bool isPistolOrSmg = bestWeaponCarried.type == Weapon.Type.pistol || bestWeaponCarried.type == Weapon.Type.smg;
+            float distScale = MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(isQuickSim, isSniper, isPistolOrSmg);
+            float effDist = distanceToTarget * distScale;
             float baseHitChance = Mathf.Clamp(Mathf.Lerp(0.8f, minBase, effDist / (acc * 2f)), minBase, 0.8f);
             float distPenalty = 1f - effDist / 100f;
             float moveRecoilPenalty = __instance.recoilFactorFromMoving * bestWeaponCarried.movingAccuracyPenalty * 1.1f;
@@ -220,7 +264,7 @@ namespace MatchEngineFixesAndBalance.Patches
             else weights[10] = wWeapon;
 
             float skillsAverage = MatchEngineUtil.GetSkillsAverage(weights, players);
-            // Compressed from vanilla [0.78, 1.15] to [0.86, 1.09]
+            // Compressed from vanilla [0.78, 1.15] to [0.90, 1.06]
             float skillFactor = MatchBalanceLogic.ComputeHitChanceSkillFactor(skillsAverage);
 
             float hitChance = baseHitChance
@@ -233,6 +277,11 @@ namespace MatchEngineFixesAndBalance.Patches
                 * (1f - greyScreenPenalty)
                 * alertnessFactor
                 * (1f - penaltyFromFriendliesBlocking);
+
+            if (isQuickSim)
+            {
+                hitChance = Mathf.Clamp(hitChance * GetQuickSimRoundExecutionFactor(__instance.isAttacking), 0f, 0.95f);
+            }
 
             if (UnityEngine.Random.value <= hitChance)
             {

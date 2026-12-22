@@ -4,6 +4,7 @@ using System.Linq;
 using BetterRatingsAndAwards.Core;
 using BetterTransfers.Core;
 using MatchEngineFixesAndBalance.Core;
+using MR15Mode.Core;
 using TournamentExpansion.Core;
 using TournamentExpansion.Formats;
 using TournamentExpansion.Models;
@@ -71,7 +72,7 @@ namespace TournamentExpansion.Tests
                 RunTest($"Full Double-Elim n={teamCount}", () => TestFullDoubleElim(teamCount));
             }
             RunTest("4-team GSL (top 2 advance)", TestGsl4);
-            RunTest("4-team GSL with advanceCount=3 still builds Decider", TestGsl4WithAdvance3StillHasDecider);
+            RunTest("4-team BLAST Top-3 GSL (4 matches, 2 rounds, no Decider + legacy 5-match compat)", TestGsl4BlastTop3NoDecider);
             RunTest("8-team GSL Top-2 (no Grand Final)", TestGsl8Top2);
             RunTest("8-team IEM Top-3 GSL (12 matches, UB Final loser = 2nd)", TestGsl8IemTop3);
 
@@ -105,6 +106,10 @@ namespace TournamentExpansion.Tests
             RunTest("MVP selection excludes 1-map stand-in when regulars exist", TestMvpExcludesOneMapSub);
             RunTest("HLTV Top 20 weights Major MVP 5x Minor MVP & Major EVP > Minor MVP", TestTop20PrestigeWeights);
             RunTest("HLTV Top 20 prevents Tier-3 farmer beating Top-10 star & allows 0-award star", TestTop20TierBalanceAndZeroAward);
+            RunTest("Dynamic award budget scales with field strength & calendar density", TestDynamicBudgetCalendarAndFieldScaling);
+            RunTest("Dynamic award selection stops when merit drops off", TestDynamicSelectionMeritBasedCount);
+            RunTest("Dynamic award selection allows elite group-stage breakout EVP", TestDynamicSelectionGroupStageBreakout);
+            RunTest("Dynamic award selection prevents nuclear MVP from starving Major EVPs", TestDynamicSelectionNuclearMvpDoesNotStarveEvps);
 
             Console.WriteLine("\n--- IgsLogic ---");
             RunTest("IGS 4 wins in 10 events with Championship wins $1M & resets season", TestIgsCompleteWithChampionship);
@@ -121,8 +126,21 @@ namespace TournamentExpansion.Tests
             Console.WriteLine("\n--- MatchBalanceLogic ---");
             RunTest("Anti-snowball dampens mood/cohesion/mapComfort/burnout cliffs & IGL nerf toggle", TestMatchBalanceDampensSnowballCliffs);
             RunTest("Consistency is centered around 1.0 instead of penalty-only cliff", TestMatchBalanceConsistencyCentered);
-            RunTest("Bullet hit skill multiplier compressed from [0.78, 1.15] to [0.86, 1.09]", TestMatchBalanceHitChanceCompression);
-            RunTest("Round mood delta dampened by 0.45x", TestMatchBalanceMoodDampening);
+            RunTest("Bullet hit skill multiplier compressed from [0.78, 1.15] to [0.90, 1.06]", TestMatchBalanceHitChanceCompression);
+            RunTest("Round mood delta helper is 0.20x & composure floor lowered to 10.8-26", TestMatchBalanceMoodDampening);
+            RunTest("Quick Sim cover chance favors site defenders & per-map defense difficulty", TestMatchBalanceQuickSimCover);
+            RunTest("Quick Sim normalized utility prevents 5-man T stack dumping", TestMatchBalanceNormalizedUtility);
+            RunTest("Quick Sim hold utility adjusts pre-plant CT/T & maps (Train vs Anubis)", TestMatchBalanceHoldUtilityAdjustments);
+            RunTest("Post-plant empty-site defuse chance respects kit & fight count", TestMatchBalanceEmptySiteDefuse);
+            RunTest("Economy reserve decreases as loss bonus rises & AWPer reserves +600", TestMatchBalanceEcoReserve);
+            RunTest("Full-buy threshold keeps T AK buy viable & avoids CT FAMAS bankruptcy", TestMatchBalanceFullBuyThreshold);
+            RunTest("Carried Tier<=3 SMG upgrades to rifle on flush full buys", TestMatchBalanceUpgradeSmg);
+
+            Console.WriteLine("\n--- MrFormatLogic ---");
+            RunTest("MR15 regulation and overtime win detection (16-14, 15-15 -> 19-17, 18-18 -> 22-20)", TestMr15RegulationAndOvertimeWins);
+            RunTest("MR15 half boundaries and half numbers (reg 1-30, OT1 31-36, OT2 37-42)", TestMr15HalfBoundariesAndNumbers);
+            RunTest("MR15 attacking side swaps in regulation and alternating OTs", TestMr15AttackingSideSwaps);
+            RunTest("MR15 score weight scales cleanly against 16-round win target", TestMr15ScoreWeight);
 
             Console.WriteLine($"\n=== Summary: {_passed} passed, {_failed} failed ===");
             return _failed == 0 ? 0 : 1;
@@ -325,26 +343,43 @@ namespace TournamentExpansion.Tests
             AssertEqual(4, positions[3], "seed 4 loses elimination");
         }
 
-        private static void TestGsl4WithAdvance3StillHasDecider()
+        private static void TestGsl4BlastTop3NoDecider()
         {
             var cfg = new StageExtensionConfig { mode = StageModes.GslDoubleElim, advanceCountPerGroup = 3, playGrandFinal = false };
             var plan = DoubleElimBuilder.BuildPlan(4, cfg);
-            AssertEqual(5, plan.Matches.Count, "4-team GSL with adv=3 still has 5 matches (incl. Decider)");
-            AssertEqual(3, plan.ScheduleRounds, "4-team GSL with adv=3 still has 3 rounds");
+            AssertEqual(4, plan.Matches.Count, "4-team BLAST Top-3 GSL has 4 matches (no Decider)");
+            AssertEqual(2, plan.ScheduleRounds, "4-team BLAST Top-3 GSL has 2 rounds");
             Assert(!plan.Matches.Any(m => m.IsGrandFinal), "no grand final");
             AssertEqual(2, plan.Matches.Count(m => m.BracketTag == "GSL_OPEN"), "2 opening matches");
             AssertEqual(1, plan.Matches.Count(m => m.BracketTag == "GSL_WIN"), "1 winners match");
             AssertEqual(1, plan.Matches.Count(m => m.BracketTag == "GSL_ELIM"), "1 elimination match");
-            AssertEqual(1, plan.Matches.Count(m => m.BracketTag == "GSL_DEC"), "1 decider match");
+            AssertEqual(0, plan.Matches.Count(m => m.BracketTag == "GSL_DEC"), "0 decider matches");
 
             var (sim, _) = SimulateDoubleElim(plan, (a, b) => Math.Min(a, b));
             var positions = Enumerable.Range(1, 4)
                 .Select(s => DoubleElimBuilder.ComputeGroupPosition(s, 4, sim, cfg))
                 .ToList();
-            AssertEqual(1, positions[0], "seed 1 wins group");
-            AssertEqual(2, positions[1], "seed 2 wins decider");
-            AssertEqual(3, positions[2], "seed 3 loses decider");
-            AssertEqual(4, positions[3], "seed 4 loses elimination");
+            AssertEqual(1, positions[0], "seed 1 wins group (W of Winners)");
+            AssertEqual(2, positions[1], "seed 2 is 2nd (L of Winners, no Decider)");
+            AssertEqual(3, positions[2], "seed 3 is 3rd (W of Elimination)");
+            AssertEqual(4, positions[3], "seed 4 is 4th (L of Elimination)");
+
+            // Backwards compatibility: existing save with legacy 5-match 4-team GSL (Round-3 Decider) under adv=3
+            var legacySim = new List<SimpleMatchResult>
+            {
+                new SimpleMatchResult { MatchId = 1, Round = 1, IndexInRound = 0, Team1Id = 1, Team2Id = 4, WinnerId = 1, IsFinished = true, LowerBracket = false },
+                new SimpleMatchResult { MatchId = 2, Round = 1, IndexInRound = 1, Team1Id = 2, Team2Id = 3, WinnerId = 2, IsFinished = true, LowerBracket = false },
+                new SimpleMatchResult { MatchId = 3, Round = 2, IndexInRound = 0, Team1Id = 1, Team2Id = 2, WinnerId = 1, IsFinished = true, LowerBracket = false },
+                new SimpleMatchResult { MatchId = 4, Round = 2, IndexInRound = 0, Team1Id = 4, Team2Id = 3, WinnerId = 3, IsFinished = true, LowerBracket = true },
+                new SimpleMatchResult { MatchId = 5, Round = 3, IndexInRound = 0, Team1Id = 2, Team2Id = 3, WinnerId = 2, IsFinished = true, LowerBracket = true }
+            };
+            var legacyPos = Enumerable.Range(1, 4)
+                .Select(s => DoubleElimBuilder.ComputeGroupPosition(s, 4, legacySim, cfg))
+                .ToList();
+            AssertEqual(1, legacyPos[0], "legacy 5-match: seed 1 = 1st");
+            AssertEqual(2, legacyPos[1], "legacy 5-match: seed 2 = 2nd");
+            AssertEqual(3, legacyPos[2], "legacy 5-match: seed 3 = 3rd");
+            AssertEqual(4, legacyPos[3], "legacy 5-match: seed 4 = 4th");
         }
 
         private static void TestGsl8Top2()
@@ -830,6 +865,131 @@ namespace TournamentExpansion.Tests
             Assert(starScore > farmerScore, $"Top-10 star ({starScore}) beats Tier-3 farmer ({farmerScore})");
         }
 
+        private static void TestDynamicBudgetCalendarAndFieldScaling()
+        {
+            var lean24 = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.BigEvent, 17, 24, 5, 10, annualBigEvents: 13);
+            var packed24 = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.BigEvent, 17, 24, 5, 10, annualBigEvents: 22);
+            Assert(lean24.MaxEvpCount >= 11, $"24-team BigEvent on 13-event ModTestDB calendar reaches EPL S16 scale (got {lean24.MaxEvpCount})");
+            Assert(lean24.MaxEvpCount > packed24.MaxEvpCount, $"lean calendar max EVPs ({lean24.MaxEvpCount}) > packed ({packed24.MaxEvpCount})");
+            Assert(lean24.EvpScoreFloor < packed24.EvpScoreFloor, $"lean calendar floor ({lean24.EvpScoreFloor}) < packed ({packed24.EvpScoreFloor})");
+
+            var worldFinals8 = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.SuperElite, 17, 8, 8, 8, annualBigEvents: 13);
+            Assert(worldFinals8.MaxEvpCount <= 5, $"8-team SuperElite stays capped <= 5 EVPs (got {worldFinals8.MaxEvpCount})");
+
+            var leanMedium = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.Medium, 12, 16, 1, 3, annualBigEvents: 10);
+            AssertEqual(1, leanMedium.MvpCount, "medium event on lean 10-event calendar gets an MVP");
+
+            var stacked16 = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.BigEvent, 14, 16, 7, 13, annualBigEvents: 14);
+            Assert(stacked16.MaxEvpCount >= 9, $"stacked 16-team rep-14 event upgrades to SuperElite EVP cap (got {stacked16.MaxEvpCount})");
+
+            var weak = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.Medium, 11, 16, 0, 1, annualBigEvents: 14);
+            Assert(weak.MaxEvpCount <= 3, $"weak Tier-3 field caps EVPs <= 3 (got {weak.MaxEvpCount})");
+
+            var overridden = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.Major, 20, 32, 10, 20, annualBigEvents: 13, mvpOverride: 1, evpOverride: 20);
+            Assert(overridden.MaxEvpCount <= 13, $"UI cap strictly clamps EVP count <= 13 (got {overridden.MaxEvpCount})");
+        }
+
+        private static void TestDynamicSelectionMeritBasedCount()
+        {
+            var budget = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.BigEvent, 16, 16, 5, 10, annualBigEvents: 12);
+
+            // Stacked tournament: 1 MVP + 6 stars posting 1.16-1.35 -> awards 1 MVP + 6 EVPs
+            var stackedCandidates = new List<TournamentMvpCandidate>
+            {
+                new TournamentMvpCandidate { PlayerId = 1, TeamId = 1, TeamPlacement = 1, OverallRating = 1.35f, PlayoffRating = 1.38f, GrandFinalRating = 1.40f, TotalMaps = 10, PlayoffMaps = 5, GrandFinalMaps = 3, Adr = 90f },
+                new TournamentMvpCandidate { PlayerId = 2, TeamId = 1, TeamPlacement = 1, OverallRating = 1.24f, PlayoffRating = 1.26f, GrandFinalRating = 1.25f, TotalMaps = 10, PlayoffMaps = 5, GrandFinalMaps = 3, Adr = 84f },
+                new TournamentMvpCandidate { PlayerId = 3, TeamId = 2, TeamPlacement = 2, OverallRating = 1.26f, PlayoffRating = 1.25f, GrandFinalRating = 1.22f, TotalMaps = 10, PlayoffMaps = 5, GrandFinalMaps = 3, Adr = 86f },
+                new TournamentMvpCandidate { PlayerId = 4, TeamId = 3, TeamPlacement = 3, OverallRating = 1.22f, PlayoffRating = 1.21f, TotalMaps = 8, PlayoffMaps = 3, Adr = 83f },
+                new TournamentMvpCandidate { PlayerId = 5, TeamId = 4, TeamPlacement = 4, OverallRating = 1.20f, PlayoffRating = 1.19f, TotalMaps = 8, PlayoffMaps = 3, Adr = 82f },
+                new TournamentMvpCandidate { PlayerId = 6, TeamId = 5, TeamPlacement = 5, OverallRating = 1.23f, PlayoffRating = 1.22f, TotalMaps = 6, PlayoffMaps = 2, Adr = 84f },
+                new TournamentMvpCandidate { PlayerId = 7, TeamId = 6, TeamPlacement = 6, OverallRating = 1.21f, PlayoffRating = 1.20f, TotalMaps = 6, PlayoffMaps = 2, Adr = 82f }
+            };
+            var stackedAwards = RatingAndAwardsLogic.SelectDynamicTournamentAwards(stackedCandidates, budget, out int sMvp, out int sEvp);
+            AssertEqual(1, sMvp, "stacked awards 1 MVP");
+            AssertEqual(6, sEvp, "stacked awards 6 merit EVPs");
+            AssertEqual(7, stackedAwards.Count, "stacked total = 7");
+
+            // One-sided tournament: 1 superstar (1.45), 2 teammates (1.18), everyone else 1.01-1.05
+            var tightBudget = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.BigEvent, 15, 16, 4, 8, annualBigEvents: 14);
+            var oneSided = new List<TournamentMvpCandidate>
+            {
+                new TournamentMvpCandidate { PlayerId = 1, TeamId = 1, TeamPlacement = 1, OverallRating = 1.45f, PlayoffRating = 1.48f, GrandFinalRating = 1.50f, TotalMaps = 10, PlayoffMaps = 5, GrandFinalMaps = 3, Adr = 96f },
+                new TournamentMvpCandidate { PlayerId = 2, TeamId = 1, TeamPlacement = 1, OverallRating = 1.18f, PlayoffRating = 1.20f, GrandFinalRating = 1.18f, TotalMaps = 10, PlayoffMaps = 5, GrandFinalMaps = 3, Adr = 81f },
+                new TournamentMvpCandidate { PlayerId = 3, TeamId = 1, TeamPlacement = 1, OverallRating = 1.17f, PlayoffRating = 1.19f, GrandFinalRating = 1.17f, TotalMaps = 10, PlayoffMaps = 5, GrandFinalMaps = 3, Adr = 80f },
+                new TournamentMvpCandidate { PlayerId = 4, TeamId = 2, TeamPlacement = 2, OverallRating = 1.05f, PlayoffRating = 1.04f, TotalMaps = 10, PlayoffMaps = 5, Adr = 73f },
+                new TournamentMvpCandidate { PlayerId = 5, TeamId = 3, TeamPlacement = 3, OverallRating = 1.03f, PlayoffRating = 1.02f, TotalMaps = 8, PlayoffMaps = 3, Adr = 72f },
+                new TournamentMvpCandidate { PlayerId = 6, TeamId = 4, TeamPlacement = 4, OverallRating = 1.01f, PlayoffRating = 1.01f, TotalMaps = 8, PlayoffMaps = 3, Adr = 71f }
+            };
+            RatingAndAwardsLogic.SelectDynamicTournamentAwards(oneSided, tightBudget, out int oMvp, out int oEvp);
+            AssertEqual(1, oMvp, "one-sided awards 1 MVP");
+            AssertEqual(2, oEvp, "one-sided stops at 2 EVPs instead of sympathy EVPs");
+
+            // Sub-1.10 passengers on champion/playoff teams must NOT earn EVPs even with high playoff spikes
+            var katoBudget = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.SuperElite, 18, 24, 8, 16, annualBigEvents: 13);
+            var katoCandidates = new List<TournamentMvpCandidate>
+            {
+                new TournamentMvpCandidate { PlayerId = 1, TeamId = 1, TeamPlacement = 1, OverallRating = 1.44f, PlayoffRating = 1.46f, GrandFinalRating = 1.48f, TotalMaps = 12, PlayoffMaps = 6, GrandFinalMaps = 3, Adr = 98f },
+                new TournamentMvpCandidate { PlayerId = 2, TeamId = 1, TeamPlacement = 1, OverallRating = 1.37f, PlayoffRating = 1.36f, GrandFinalRating = 1.34f, TotalMaps = 12, PlayoffMaps = 6, GrandFinalMaps = 3, Adr = 90f },
+                new TournamentMvpCandidate { PlayerId = 3, TeamId = 2, TeamPlacement = 2, OverallRating = 1.33f, PlayoffRating = 1.35f, GrandFinalRating = 1.30f, TotalMaps = 12, PlayoffMaps = 6, GrandFinalMaps = 3, Adr = 92f },
+                new TournamentMvpCandidate { PlayerId = 4, TeamId = 3, TeamPlacement = 3, OverallRating = 1.27f, PlayoffRating = 1.29f, TotalMaps = 10, PlayoffMaps = 4, Adr = 97f },
+                new TournamentMvpCandidate { PlayerId = 5, TeamId = 3, TeamPlacement = 3, OverallRating = 1.30f, PlayoffRating = 1.26f, TotalMaps = 10, PlayoffMaps = 4, Adr = 88f },
+                new TournamentMvpCandidate { PlayerId = 6, TeamId = 1, TeamPlacement = 1, OverallRating = 1.07f, PlayoffRating = 1.15f, GrandFinalRating = 1.14f, TotalMaps = 12, PlayoffMaps = 6, GrandFinalMaps = 3, Adr = 71f },
+                new TournamentMvpCandidate { PlayerId = 7, TeamId = 4, TeamPlacement = 4, OverallRating = 1.04f, PlayoffRating = 1.16f, TotalMaps = 10, PlayoffMaps = 4, Adr = 71f },
+                new TournamentMvpCandidate { PlayerId = 8, TeamId = 2, TeamPlacement = 2, OverallRating = 1.16f, PlayoffRating = 1.18f, GrandFinalRating = 0.88f, TotalMaps = 12, PlayoffMaps = 6, GrandFinalMaps = 5, Adr = 80f }
+            };
+            var katoAwarded = RatingAndAwardsLogic.SelectDynamicTournamentAwards(katoCandidates, katoBudget, out _, out _);
+            Assert(!katoAwarded.Contains(6), "1.07 champion passenger does NOT earn EVP");
+            Assert(!katoAwarded.Contains(7), "1.04 playoff passenger with 1.16 spike does NOT earn EVP");
+            Assert(katoAwarded.Contains(8), "finalist with 1.16 ov / 1.18 po earns EVP despite tough Grand Final loss");
+        }
+
+        private static void TestDynamicSelectionGroupStageBreakout()
+        {
+            var budget = RatingAndAwardsLogic.ComputeDynamicAwardBudget(BetterRatingsAndAwards.Core.AwardTiers.BigEvent, 16, 16, 4, 9, annualBigEvents: 14);
+            var candidates = new List<TournamentMvpCandidate>
+            {
+                new TournamentMvpCandidate { PlayerId = 1, TeamId = 1, TeamPlacement = 1, OverallRating = 1.28f, PlayoffRating = 1.30f, TotalMaps = 10, PlayoffMaps = 5, Adr = 88f },
+                new TournamentMvpCandidate { PlayerId = 2, TeamId = 1, TeamPlacement = 1, OverallRating = 1.18f, PlayoffRating = 1.19f, TotalMaps = 10, PlayoffMaps = 5, Adr = 82f },
+                new TournamentMvpCandidate { PlayerId = 10, TeamId = 10, TeamPlacement = 10, OverallRating = 1.32f, TotalMaps = 5, Adr = 92f },
+                new TournamentMvpCandidate { PlayerId = 11, TeamId = 11, TeamPlacement = 10, OverallRating = 1.12f, TotalMaps = 5, Adr = 78f },
+                new TournamentMvpCandidate { PlayerId = 12, TeamId = 12, TeamPlacement = 20, OverallRating = 1.32f, TotalMaps = 4, Adr = 95f }
+            };
+            var awarded = RatingAndAwardsLogic.SelectDynamicTournamentAwards(candidates, budget, out _, out _);
+            Assert(awarded.Contains(10), "1.32 5-map group-stage carry earns breakout EVP at Big Event");
+            Assert(!awarded.Contains(11), "1.12 group-stage exit does NOT earn EVP");
+            Assert(!awarded.Contains(12), "20th-place Play-In exit does NOT earn group-stage breakout EVP");
+        }
+
+        private static void TestDynamicSelectionNuclearMvpDoesNotStarveEvps()
+        {
+            var budget = RatingAndAwardsLogic.ComputeDynamicAwardBudget(
+                BetterRatingsAndAwards.Core.AwardTiers.Major, 20, 32, 8, 16, annualBigEvents: 13);
+            var candidates = new List<TournamentMvpCandidate>
+            {
+                // Spinx: historic 1.62 Major MVP
+                new TournamentMvpCandidate { PlayerId = 1, TeamId = 1, TeamPlacement = 1, OverallRating = 1.62f, PlayoffRating = 1.53f, GrandFinalRating = 1.58f, TotalMaps = 13, PlayoffMaps = 6, GrandFinalMaps = 3, Adr = 107f },
+                // ZywOo: 1.49 ov, 3-map QF exit
+                new TournamentMvpCandidate { PlayerId = 2, TeamId = 5, TeamPlacement = 5, OverallRating = 1.49f, PlayoffRating = 1.14f, TotalMaps = 14, PlayoffMaps = 3, Adr = 92f },
+                // ropz: 1.38 ov, 3-map QF exit
+                new TournamentMvpCandidate { PlayerId = 3, TeamId = 5, TeamPlacement = 5, OverallRating = 1.38f, PlayoffRating = 1.07f, TotalMaps = 14, PlayoffMaps = 3, Adr = 89f },
+                // sh1ro: 1.28 ov, 4-map SF exit
+                new TournamentMvpCandidate { PlayerId = 4, TeamId = 3, TeamPlacement = 3, OverallRating = 1.28f, PlayoffRating = 1.06f, TotalMaps = 14, PlayoffMaps = 4, Adr = 78f },
+                // b1t: 1.27 ov, #2 finalist
+                new TournamentMvpCandidate { PlayerId = 5, TeamId = 2, TeamPlacement = 2, OverallRating = 1.27f, PlayoffRating = 1.14f, GrandFinalRating = 1.08f, TotalMaps = 13, PlayoffMaps = 6, GrandFinalMaps = 3, Adr = 88f },
+                // EliGE: 1.20 ov, 5-map SF exit with strong playoffs
+                new TournamentMvpCandidate { PlayerId = 6, TeamId = 4, TeamPlacement = 4, OverallRating = 1.20f, PlayoffRating = 1.37f, TotalMaps = 14, PlayoffMaps = 5, Adr = 86f }
+            };
+            var awarded = RatingAndAwardsLogic.SelectDynamicTournamentAwards(candidates, budget, out int mvpCount, out int evpCount);
+            AssertEqual(1, mvpCount, "awards 1 MVP");
+            AssertEqual(1, awarded[0], "Spinx wins MVP");
+            Assert(evpCount >= 5, $"all 5 legitimate Major EVP stars qualify despite 1.62 MVP (got {evpCount})");
+            foreach (int id in new[] { 2, 3, 4, 5, 6 })
+            {
+                Assert(awarded.Contains(id), $"candidate {id} earns Major EVP");
+            }
+            Assert(awarded.IndexOf(2) < awarded.IndexOf(6), "ZywOo (1.49 ov, 1 QF loss) ranks above EliGE (1.20 ov)");
+        }
+
         private static IgsConfig MakeStandardIgsConfig() => new IgsConfig
         {
             enabled = true,
@@ -1035,15 +1195,182 @@ namespace TournamentExpansion.Tests
             float midF = MatchBalanceLogic.ComputeHitChanceSkillFactor(10f);
             float maxF = MatchBalanceLogic.ComputeHitChanceSkillFactor(20f);
 
-            Assert(Math.Abs(minF - 0.86f) < 0.001f, $"min factor = 0.86 (got {minF})");
-            Assert(Math.Abs(midF - 0.975f) < 0.001f, $"mid factor = 0.975 (got {midF})");
-            Assert(Math.Abs(maxF - 1.09f) < 0.001f, $"max factor = 1.09 (got {maxF})");
+            Assert(Math.Abs(minF - 0.90f) < 0.001f, $"min factor = 0.90 (got {minF})");
+            Assert(Math.Abs(midF - 0.98f) < 0.001f, $"mid factor = 0.98 (got {midF})");
+            Assert(Math.Abs(maxF - 1.06f) < 0.001f, $"max factor = 1.06 (got {maxF})");
         }
 
         private static void TestMatchBalanceMoodDampening()
         {
-            Assert(Math.Abs(MatchBalanceLogic.DampenRoundMoodDelta(20f) - 9f) < 0.001f, "positive delta * 0.45");
-            Assert(Math.Abs(MatchBalanceLogic.DampenRoundMoodDelta(-20f) - (-9f)) < 0.001f, "negative delta * 0.45");
+            Assert(Math.Abs(MatchBalanceLogic.DampenRoundMoodDelta(20f) - 4f) < 0.001f, "positive delta * 0.20");
+            Assert(Math.Abs(MatchBalanceLogic.DampenRoundMoodDelta(-20f) - (-4f)) < 0.001f, "negative delta * 0.20");
+
+            float lowFloor = MatchBalanceLogic.ComputeComposureMoodFloor(1f);
+            float highFloor = MatchBalanceLogic.ComputeComposureMoodFloor(20f);
+            Assert(Math.Abs(lowFloor - 10.8f) < 0.01f, $"composure=1 floor ~10.8 (got {lowFloor})");
+            Assert(Math.Abs(highFloor - 26.0f) < 0.01f, $"composure=20 floor = 26.0 (got {highFloor})");
+            Assert(highFloor < 30f, "composure floor never keeps players stuck above 40");
+        }
+
+        private static void TestMatchBalanceQuickSimCover()
+        {
+            float atkCover = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, true, true, 5f, true);
+            float defMirage = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, false, true, 5f, true);
+            float defTrainB = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, false, true, 2f, true);
+            float defAnubisB = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, false, true, 10f, true);
+
+            Assert(defMirage > atkCover, $"defender cover ({defMirage}) > attacker ({atkCover})");
+            Assert(defTrainB > defMirage, $"Train B (diff=2) cover ({defTrainB}) > Mirage ({defMirage})");
+            Assert(defAnubisB < defMirage, $"Anubis B (diff=10) cover ({defAnubisB}) < Mirage ({defMirage})");
+        }
+
+        private static void TestMatchBalanceNormalizedUtility()
+        {
+            float fiveT = MatchBalanceLogic.ComputeNormalizedUtilityScore(8.0f, 5);
+            float twoCt = MatchBalanceLogic.ComputeNormalizedUtilityScore(3.2f, 2);
+
+            Assert(fiveT <= 1.8f, $"5-man T stack capped <= 1.8 (got {fiveT})");
+            Assert(fiveT / twoCt < 1.35f, $"5v2 utility normalized sublinearly ({fiveT} vs {twoCt})");
+            AssertEqual(0f, MatchBalanceLogic.ComputeNormalizedUtilityScore(0f, 3), "zero carried = 0");
+            AssertEqual(0f, MatchBalanceLogic.ComputeNormalizedUtilityScore(5f, 0), "zero alive = 0");
+        }
+
+        private static void TestMatchBalanceHoldUtilityAdjustments()
+        {
+            var (ppDef, ppAtk) = MatchBalanceLogic.ComputeQuickSimHoldUtilityAdjustments(false, true, 2f, true);
+            AssertEqual(0f, ppDef, "post-plant def bonus = 0");
+            AssertEqual(0f, ppAtk, "post-plant atk bonus = 0");
+
+            var (mirDef, mirAtk) = MatchBalanceLogic.ComputeQuickSimHoldUtilityAdjustments(true, true, 5f, true);
+            var (trnDef, trnAtk) = MatchBalanceLogic.ComputeQuickSimHoldUtilityAdjustments(true, true, 2f, true);
+            var (dustBDef, _) = MatchBalanceLogic.ComputeQuickSimHoldUtilityAdjustments(true, true, 1f, true);
+            var (anuDef, anuAtk) = MatchBalanceLogic.ComputeQuickSimHoldUtilityAdjustments(true, true, 10f, true);
+
+            Assert(Math.Abs(mirDef - 1.85f) < 0.001f && mirAtk == 0f, $"neutral pre-plant CT hold ~1.85 ({mirDef}, {mirAtk})");
+            Assert(trnDef > mirDef && trnAtk == 0f, $"Train CT hold ({trnDef}) > Mirage ({mirDef})");
+            Assert(dustBDef <= 1.85f + 2.2f * 0.80f + 0.01f, $"Dust2 B=1 CT outlier capped cleanly ({dustBDef})");
+            Assert(anuDef < mirDef && anuAtk > 0f && anuAtk < 1.0f, $"Anubis T-sided ({anuDef}, {anuAtk}) weakens CT hold & boosts T entry lightly");
+        }
+
+        private static void TestMatchBalanceEmptySiteDefuse()
+        {
+            float kit1 = MatchBalanceLogic.ComputePostPlantEmptySiteDefuseChance(true, 1);
+            float noKit1 = MatchBalanceLogic.ComputePostPlantEmptySiteDefuseChance(false, 1);
+            float noKit4 = MatchBalanceLogic.ComputePostPlantEmptySiteDefuseChance(false, 4);
+
+            Assert(Math.Abs(kit1 - 0.90f) < 0.001f, $"kit defuse ~0.90 (got {kit1})");
+            Assert(Math.Abs(noKit1 - 0.72f) < 0.001f, $"no-kit defuse ~0.72 (got {noKit1})");
+            Assert(noKit4 < noKit1 && noKit4 >= 0.30f, $"time degrades no-kit defuse ({noKit4} < {noKit1})");
+        }
+
+        private static void TestMatchBalanceEcoReserve()
+        {
+            int ct1400 = MatchBalanceLogic.ComputeEcoReserve(false, 1400, false);
+            int ct1900 = MatchBalanceLogic.ComputeEcoReserve(false, 1900, false);
+            int ct2900 = MatchBalanceLogic.ComputeEcoReserve(false, 2900, false);
+            int awp2900 = MatchBalanceLogic.ComputeEcoReserve(false, 2900, true);
+            int t2900 = MatchBalanceLogic.ComputeEcoReserve(true, 2900, false);
+
+            Assert(ct1400 > ct1900 && ct1900 > ct2900, $"eco reserve decreases as loss bonus rises ({ct1400} > {ct1900} > {ct2900})");
+            AssertEqual(ct2900 + 600, awp2900, "AWPer reserves +600");
+            Assert(t2900 < ct2900, $"T reserve ({t2900}) < CT reserve ({ct2900})");
+        }
+
+        private static void TestMatchBalanceFullBuyThreshold()
+        {
+            float tMax = MatchBalanceLogic.ComputeFullBuyThreshold(true, 3400);
+            float ctMax = MatchBalanceLogic.ComputeFullBuyThreshold(false, 3400);
+            float ctLow = MatchBalanceLogic.ComputeFullBuyThreshold(false, 1400);
+
+            Assert(tMax <= 3300f && ctMax <= 3500f, $"max loss bonus threshold balances T AK & CT M4/eco (T={tMax}, CT={ctMax})");
+            Assert(ctLow >= 3750f, $"low loss bonus keeps normal CT threshold ({ctLow})");
+            Assert(MatchBalanceLogic.ShouldForceBuyAfterPistolLoss(true, true, 0.30f), "T R2 force-buy triggers within 55%");
+            Assert(MatchBalanceLogic.ShouldForceBuyAfterPistolLoss(true, false, 0.45f), "CT R2 force-buy triggers within 50%");
+            Assert(!MatchBalanceLogic.ShouldForceBuyAfterPistolLoss(true, false, 0.60f), "CT R2 force-buy skips above 50%");
+            Assert(!MatchBalanceLogic.ShouldForceBuyAfterPistolLoss(false, true, 0.01f), "Non-R2 never triggers pistol-loss force-buy");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimSniperDistanceScale(true) - 0.42f) < 0.001f, "Quick Sim sniper distance scale = 0.42");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimSniperDistanceScale(false) - 0.20f) < 0.001f, "2D sniper distance scale = 0.20");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(true, false, true) - 0.55f) < 0.001f, "Quick Sim pistol/smg distance scale = 0.55");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(false, false, true) - 1.0f) < 0.001f, "2D pistol/smg distance scale = 1.0");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(true, true, false) - 0.42f) < 0.001f, "Quick Sim sniper distance scale via unified helper = 0.42");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimRoundExecutionFactor(0f) - 0.83f) < 0.001f, "round exec low = 0.83");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimRoundExecutionFactor(0.5f) - 1.00f) < 0.001f, "round exec mid = 1.00");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimRoundExecutionFactor(1f) - 1.17f) < 0.001f, "round exec high = 1.17");
+        }
+
+        private static void TestMatchBalanceUpgradeSmg()
+        {
+            Assert(MatchBalanceLogic.ShouldUpgradeCarriedSmg(true, true, 3, 4100, false), "CT upgrades Tier 3 SMG with $4,100");
+            Assert(MatchBalanceLogic.ShouldUpgradeCarriedSmg(true, true, 3, 3700, true), "T upgrades Tier 3 SMG with $3,700");
+            Assert(!MatchBalanceLogic.ShouldUpgradeCarriedSmg(true, true, 3, 3000, false), "CT keeps SMG at $3,000");
+            Assert(!MatchBalanceLogic.ShouldUpgradeCarriedSmg(false, true, 3, 6000, false), "No upgrade on non-full buy");
+            Assert(!MatchBalanceLogic.ShouldUpgradeCarriedSmg(true, false, 5, 6000, false), "No upgrade on Tier 5 rifle");
+            Assert(!MatchBalanceLogic.ShouldUpgradeCarriedSmg(true, false, 6, 6000, false), "No upgrade on AWP");
+        }
+
+        private static void TestMr15RegulationAndOvertimeWins()
+        {
+            AssertEqual(0, MrFormatLogic.DetermineMapWinner(1, 2, 13, 9, 15, 3), "13-9 is NOT over in MR15");
+            AssertEqual(1, MrFormatLogic.DetermineMapWinner(1, 2, 13, 9, 12, 3), "13-9 IS over in MR12");
+            AssertEqual(1, MrFormatLogic.DetermineMapWinner(1, 2, 16, 14, 15, 3), "16-14 wins regulation in MR15");
+            AssertEqual(2, MrFormatLogic.DetermineMapWinner(1, 2, 0, 16, 15, 3), "0-16 wins regulation in MR15");
+            AssertEqual(0, MrFormatLogic.DetermineMapWinner(1, 2, 15, 15, 15, 3), "15-15 goes to OT1");
+            AssertEqual(0, MrFormatLogic.DetermineMapWinner(1, 2, 18, 16, 15, 3), "18-16 is NOT over in MR3 OT1 (needs 19)");
+            AssertEqual(1, MrFormatLogic.DetermineMapWinner(1, 2, 19, 16, 15, 3), "19-16 wins OT1");
+            AssertEqual(2, MrFormatLogic.DetermineMapWinner(1, 2, 17, 19, 15, 3), "17-19 wins OT1");
+            AssertEqual(0, MrFormatLogic.DetermineMapWinner(1, 2, 18, 18, 15, 3), "18-18 goes to OT2");
+            AssertEqual(0, MrFormatLogic.DetermineMapWinner(1, 2, 21, 19, 15, 3), "21-19 is NOT over in OT2 (needs 22)");
+            AssertEqual(1, MrFormatLogic.DetermineMapWinner(1, 2, 22, 19, 15, 3), "22-19 wins OT2");
+        }
+
+        private static void TestMr15HalfBoundariesAndNumbers()
+        {
+            AssertEqual(true, MrFormatLogic.IsFirstRoundOfHalf(1, 15, 3), "R1 first");
+            AssertEqual(true, MrFormatLogic.IsLastRoundOfHalf(15, 15, 3), "R15 last of H1");
+            AssertEqual(false, MrFormatLogic.IsLastRoundOfHalf(12, 15, 3), "R12 NOT last in MR15");
+            AssertEqual(true, MrFormatLogic.IsFirstRoundOfHalf(16, 15, 3), "R16 first of H2");
+            AssertEqual(true, MrFormatLogic.IsLastRoundOfHalf(30, 15, 3), "R30 last of H2");
+            AssertEqual(true, MrFormatLogic.IsFirstRoundOfHalf(31, 15, 3), "R31 first of OT1 H1");
+            AssertEqual(true, MrFormatLogic.IsLastRoundOfHalf(33, 15, 3), "R33 last of OT1 H1");
+            AssertEqual(true, MrFormatLogic.IsFirstRoundOfHalf(34, 15, 3), "R34 first of OT1 H2");
+            AssertEqual(true, MrFormatLogic.IsLastRoundOfHalf(36, 15, 3), "R36 last of OT1 H2");
+            AssertEqual(true, MrFormatLogic.IsFirstRoundOfHalf(37, 15, 3), "R37 first of OT2 H1");
+
+            AssertEqual(1, MrFormatLogic.GetHalfNumber(1, 15, 3), "R1 = H1");
+            AssertEqual(1, MrFormatLogic.GetHalfNumber(15, 15, 3), "R15 = H1");
+            AssertEqual(2, MrFormatLogic.GetHalfNumber(16, 15, 3), "R16 = H2");
+            AssertEqual(2, MrFormatLogic.GetHalfNumber(30, 15, 3), "R30 = H2");
+            AssertEqual(3, MrFormatLogic.GetHalfNumber(31, 15, 3), "R31 = H3");
+            AssertEqual(3, MrFormatLogic.GetHalfNumber(33, 15, 3), "R33 = H3");
+            AssertEqual(4, MrFormatLogic.GetHalfNumber(34, 15, 3), "R34 = H4");
+            AssertEqual(5, MrFormatLogic.GetHalfNumber(37, 15, 3), "R37 = H5");
+        }
+
+        private static void TestMr15AttackingSideSwaps()
+        {
+            // Team 1 picked map -> Team 1 attacks H1 (R1-15), Team 2 attacks H2 (R16-30)
+            AssertEqual(1, MrFormatLogic.GetAttackingTeamId(1, 2, 1, 1, 15, 3), "R1 T1 attacks");
+            AssertEqual(1, MrFormatLogic.GetAttackingTeamId(1, 2, 1, 15, 15, 3), "R15 T1 attacks");
+            AssertEqual(2, MrFormatLogic.GetAttackingTeamId(1, 2, 1, 16, 15, 3), "R16 T2 attacks");
+            AssertEqual(2, MrFormatLogic.GetAttackingTeamId(1, 2, 1, 30, 15, 3), "R30 T2 attacks");
+            // OT1 starts on H2 sides (T2 attacks R31-33, T1 attacks R34-36)
+            AssertEqual(2, MrFormatLogic.GetAttackingTeamId(1, 2, 1, 31, 15, 3), "R31 OT1 H1 T2 attacks");
+            AssertEqual(1, MrFormatLogic.GetAttackingTeamId(1, 2, 1, 34, 15, 3), "R34 OT1 H2 T1 attacks");
+            // OT2 flips back (T1 attacks R37-39, T2 attacks R40-42)
+            AssertEqual(1, MrFormatLogic.GetAttackingTeamId(1, 2, 1, 37, 15, 3), "R37 OT2 H1 T1 attacks");
+            AssertEqual(2, MrFormatLogic.GetAttackingTeamId(1, 2, 1, 40, 15, 3), "R40 OT2 H2 T2 attacks");
+        }
+
+        private static void TestMr15ScoreWeight()
+        {
+            float even = MrFormatLogic.ComputeScoreWeight(15, 15, 15);
+            float blowout = MrFormatLogic.ComputeScoreWeight(16, 0, 15);
+            float loss = MrFormatLogic.ComputeScoreWeight(0, 16, 15);
+            float mr12Blowout = MrFormatLogic.ComputeScoreWeight(13, 0, 12);
+
+            Assert(Math.Abs(even - 1.0f) < 0.001f, $"15-15 weight is 1.0 (got {even})");
+            Assert(Math.Abs(blowout - mr12Blowout) < 0.001f, $"16-0 MR15 matches 13-0 MR12 ({blowout} vs {mr12Blowout})");
+            Assert(loss >= 0.25f && loss < 0.5f, $"0-16 weight clamped low (got {loss})");
         }
     }
 }

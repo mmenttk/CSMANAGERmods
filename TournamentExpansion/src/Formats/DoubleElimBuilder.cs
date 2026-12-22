@@ -198,11 +198,12 @@ namespace TournamentExpansion.Formats
             //   - For step s = 2..k:
             //       - LB Round (2s - 2) (major): pairs LB prev winners with UB R(s) losers (cross-ordered!)
             //       - If s < k: LB Round (2s - 1) (minor): pairs LB major winners together
-            // Special IEM/ESL top-3 GSL mode (isGsl && advanceCount >= 3 && ubRounds >= 3):
-            //   Only applies to brackets with >= 6 teams per group (e.g. 8-team IEM groups), NEVER 4-team GSL.
-            //   Do NOT drop UB Final losers into LB Final — stop LB right after LB minor (ubRounds - 1)
+            // Special Top-3 GSL cut (isGsl && advanceCount >= 3 && ubRounds >= 2):
+            //   Applies to both 4-team BLAST Top-3 GSL (4 matches, 2 rounds, no Decider)
+            //   and 8-team IEM Top-3 GSL (12 matches).
+            //   Do NOT drop UB Final losers into LB Final — stop LB right before the final drop
             //   so 1st = W(UBF), 2nd = L(UBF), 3rd = W(LB Final), 4th = L(LB Final).
-            bool iemTop3Cut = isGsl && advanceCount >= 3 && ubRounds >= 3;
+            bool iemTop3Cut = isGsl && advanceCount >= 3 && ubRounds >= 2;
             var lbMatchesByRound = new Dictionary<int, List<RawNode>>();
 
             if (ubRounds >= 2)
@@ -583,6 +584,7 @@ namespace TournamentExpansion.Formats
                 var ubFinal = ubMatches.FirstOrDefault(m => m.Round == maxUbRound);
                 int maxLbRound = lbMatches.Count > 0 ? lbMatches.Max(m => m.Round) : 0;
                 var lbFinal = lbMatches.FirstOrDefault(m => m.Round == maxLbRound);
+                bool top3NoDrop = IsTop3NoDropGroup(isGsl, advanceCount, teamCount, groupMatches, ubMatches, lbMatches);
 
                 if (ubFinal != null && ubFinal.IsFinished)
                 {
@@ -590,8 +592,8 @@ namespace TournamentExpansion.Formats
                     {
                         return 1;
                     }
-                    // IEM top-3 GSL: UB Final loser doesn't play LB Final -> automatic 2nd place!
-                    if (isGsl && advanceCount >= 3 && teamCount >= 6 && (ubFinal.Team1Id == teamId || ubFinal.Team2Id == teamId))
+                    // Top-3 GSL (4-team BLAST & 8-team IEM): UB Final loser doesn't play LB Final -> automatic 2nd place!
+                    if (top3NoDrop && (ubFinal.Team1Id == teamId || ubFinal.Team2Id == teamId))
                     {
                         bool enteredLbLater = lbMatches.Any(m => (m.Team1Id == teamId || m.Team2Id == teamId) && m.Round >= ubFinal.Round);
                         if (!enteredLbLater)
@@ -603,8 +605,7 @@ namespace TournamentExpansion.Formats
 
                 if (lbFinal != null && lbFinal.IsFinished && (lbFinal.Team1Id == teamId || lbFinal.Team2Id == teamId))
                 {
-                    bool iemTop3 = isGsl && advanceCount >= 3 && teamCount >= 6;
-                    if (iemTop3)
+                    if (top3NoDrop)
                     {
                         return lbFinal.WinnerId == teamId ? 3 : 4;
                     }
@@ -622,7 +623,7 @@ namespace TournamentExpansion.Formats
             {
                 // Count how many distinct teams are still guaranteed above this LB round
                 int lbRoundsAfter = lbMatches.Count(m => m.Round > lbLoss.Round);
-                bool iemTop3 = !playGrandFinal && isGsl && advanceCount >= 3 && teamCount >= 6;
+                bool iemTop3 = !playGrandFinal && IsTop3NoDropGroup(isGsl, advanceCount, teamCount, groupMatches, ubMatches, lbMatches);
 
                 // Teams ranked ahead of everyone eliminated in lbLoss.Round:
                 //   In Full DE: GF winner (1) + GF loser (2) + losers of later LB rounds (lbRoundsAfter)
@@ -660,6 +661,7 @@ namespace TournamentExpansion.Formats
             }
 
             // Conservative fallback: if team has played LB matches, guarantee worst place of its highest LB round
+            var ubMatches = groupMatches.Where(m => !m.LowerBracket && !m.IsGrandFinal).ToList();
             var lbMatches = groupMatches.Where(m => m.LowerBracket).ToList();
             var myLb = lbMatches.Where(m => m.Team1Id == teamId || m.Team2Id == teamId).ToList();
             if (myLb.Count > 0)
@@ -667,12 +669,47 @@ namespace TournamentExpansion.Formats
                 int highestLb = myLb.Max(m => m.Round);
                 int laterCount = lbMatches.Count(m => m.Round > highestLb);
                 int sameCount = lbMatches.Count(m => m.Round == highestLb);
-                bool iemTop3 = IsGslMode(cfg) && (cfg?.advanceCountPerGroup ?? 2) >= 3 && teamCount >= 6;
+                bool iemTop3 = IsTop3NoDropGroup(
+                    IsGslMode(cfg), cfg?.advanceCountPerGroup ?? 2, teamCount, groupMatches, ubMatches, lbMatches);
                 int ahead = (iemTop3 ? 3 : 2) + laterCount;
                 return Math.Min(teamCount, Math.Max(1, ahead + sameCount));
             }
 
             return teamCount;
+        }
+
+        private static bool IsTop3NoDropGroup(
+            bool isGsl,
+            int advanceCount,
+            int teamCount,
+            List<SimpleMatchResult> groupMatches,
+            List<SimpleMatchResult> ubMatches,
+            List<SimpleMatchResult> lbMatches)
+        {
+            if (!isGsl || advanceCount < 3 || teamCount < 4)
+            {
+                return false;
+            }
+            // Legacy 5-match 4-team GSL saves include a Round-3 Decider where UB Final loser plays.
+            if (teamCount == 4 && groupMatches.Count >= 5)
+            {
+                return false;
+            }
+            if (ubMatches.Count > 0 && lbMatches.Count > 0)
+            {
+                int maxUbRound = ubMatches.Max(m => m.Round);
+                var ubFinal = ubMatches.FirstOrDefault(m => m.Round == maxUbRound);
+                if (ubFinal != null && ubFinal.IsFinished && ubFinal.WinnerId != 0)
+                {
+                    int ubfLoser = ubFinal.WinnerId == ubFinal.Team1Id ? ubFinal.Team2Id : ubFinal.Team1Id;
+                    bool enteredLb = lbMatches.Any(m => m.Round >= ubFinal.Round && (m.Team1Id == ubfLoser || m.Team2Id == ubfLoser));
+                    if (enteredLb)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
         }
 
         public static string GetRoundLabel(int scheduleRound, bool isGsl, int totalScheduleRounds, int teamCount)

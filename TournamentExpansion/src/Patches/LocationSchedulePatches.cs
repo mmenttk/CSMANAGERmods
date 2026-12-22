@@ -244,6 +244,7 @@ namespace TournamentExpansion.Patches
             var stageList = gameData.tournamentStages?.tournamentStages;
             var matchList = gameData.matches?.matches;
             var removedTournamentIds = new HashSet<int>();
+            var removedTemplateById = new Dictionary<int, int>();
             var removedStageIds = new HashSet<int>();
 
             foreach (var t in gameData.tournaments.tournaments)
@@ -266,6 +267,7 @@ namespace TournamentExpansion.Patches
                 if (!TournamentHarnessLogic.ShouldKeepSeasonInstance(rule, isSpring))
                 {
                     removedTournamentIds.Add(t.id);
+                    removedTemplateById[t.id] = t.template;
                     foreach (var s in tStages)
                     {
                         removedStageIds.Add(s.id);
@@ -278,8 +280,112 @@ namespace TournamentExpansion.Patches
                 gameData.tournaments.tournaments.RemoveAll(t => t != null && removedTournamentIds.Contains(t.id));
                 stageList?.RemoveAll(s => s != null && (removedTournamentIds.Contains(s.parentId) || removedStageIds.Contains(s.id)));
                 matchList?.RemoveAll(m => m != null && removedStageIds.Contains(m.tournamentId));
-                Plugin.Log?.LogInfo($"[AnnualSchedule] Removed {removedTournamentIds.Count} off-season tournament instance(s) on new game.");
+                int retargetedSponsors = RetargetDanglingSponsors(gameData, removedTournamentIds, removedTemplateById, stageList);
+                Plugin.Log?.LogInfo($"[AnnualSchedule] Removed {removedTournamentIds.Count} off-season tournament instance(s) on new game (retargeted {retargetedSponsors} sponsor(s)).");
             }
+        }
+
+        private static int RetargetDanglingSponsors(
+            GameData gameData,
+            HashSet<int> removedTournamentIds,
+            Dictionary<int, int> removedTemplateById,
+            List<TournamentStage> stageList)
+        {
+            if (gameData?.teams?.teams == null || gameData.tournaments?.tournaments == null)
+            {
+                return 0;
+            }
+
+            var liveWithStages = new List<Tournament>();
+            var latestEndByTournId = new Dictionary<int, Datetime>();
+            foreach (var t in gameData.tournaments.tournaments)
+            {
+                if (t == null || t.outdated)
+                {
+                    continue;
+                }
+                var tStages = stageList?.Where(s => s != null && s.parentId == t.id).ToList();
+                if (tStages == null || tStages.Count == 0)
+                {
+                    continue;
+                }
+                liveWithStages.Add(t);
+                var latestEnd = tStages
+                    .Where(s => s.endDatetime != null)
+                    .OrderByDescending(s => s.endDatetime.year * 10000L + s.endDatetime.month * 100L + s.endDatetime.day)
+                    .Select(s => s.endDatetime)
+                    .FirstOrDefault();
+                if (latestEnd != null)
+                {
+                    latestEndByTournId[t.id] = latestEnd;
+                }
+            }
+
+            if (liveWithStages.Count == 0)
+            {
+                return 0;
+            }
+
+            int retargeted = 0;
+            foreach (var team in gameData.teams.teams)
+            {
+                if (team?.sponsors == null || team.sponsors.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (var sponsor in team.sponsors)
+                {
+                    if (sponsor == null || !removedTournamentIds.Contains(sponsor.bonusTournamentId))
+                    {
+                        continue;
+                    }
+
+                    var usedIds = new HashSet<int>(
+                        team.sponsors
+                            .Where(s => s != null && s != sponsor && s.bonusTournamentId > 0)
+                            .Select(s => s.bonusTournamentId));
+
+                    int removedTpl = removedTemplateById.TryGetValue(sponsor.bonusTournamentId, out int tplVal) ? tplVal : 0;
+
+                    Tournament replacement = null;
+                    if (removedTpl > 0)
+                    {
+                        replacement = liveWithStages.FirstOrDefault(t => t.template == removedTpl && !usedIds.Contains(t.id));
+                    }
+                    if (replacement == null && sponsor.potentialBonusTournamentTemplate > 0)
+                    {
+                        replacement = liveWithStages.FirstOrDefault(t => t.template == sponsor.potentialBonusTournamentTemplate && !usedIds.Contains(t.id));
+                    }
+                    if (replacement == null)
+                    {
+                        List<int> repRange = null;
+                        try { repRange = sponsor.GetTournamentReputationRange(); } catch { }
+                        int targetRep = sponsor.reputation * 2;
+                        replacement = liveWithStages
+                            .Where(t => !usedIds.Contains(t.id))
+                            .OrderBy(t => repRange != null && repRange.Contains(t.reputation) ? 0 : 1)
+                            .ThenBy(t => Math.Abs(t.reputation - targetRep))
+                            .FirstOrDefault();
+                    }
+                    if (replacement == null)
+                    {
+                        replacement = liveWithStages[0];
+                    }
+
+                    sponsor.bonusTournamentId = replacement.id;
+                    sponsor.potentialBonusTournamentTemplate = replacement.template;
+                    if (latestEndByTournId.TryGetValue(replacement.id, out var endDt) && endDt != null)
+                    {
+                        var newDealEnd = endDt.Clone();
+                        newDealEnd.AddMonth();
+                        sponsor.dealLength = newDealEnd;
+                    }
+                    retargeted++;
+                }
+            }
+
+            return retargeted;
         }
 
         /// <summary>

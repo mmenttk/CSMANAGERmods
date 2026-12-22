@@ -33,6 +33,11 @@ namespace MatchEngineFixesAndBalance
         internal static ConfigEntry<bool> FixQuickSimRoundMomentum { get; private set; }
         internal static ConfigEntry<bool> FixQuickSimUtilityInFights { get; private set; }
 
+        // QuickSimBalance & EconomyBalance
+        internal static ConfigEntry<bool> BalanceQuickSimSideAdvantage { get; private set; }
+        internal static ConfigEntry<bool> EnableQuickSimMapSideBalance { get; private set; }
+        internal static ConfigEntry<bool> FixEconomyDeathSpiral { get; private set; }
+
         // RealisticMatchVariance
         internal static ConfigEntry<bool> EnableAntiSnowballVariance { get; private set; }
         internal static ConfigEntry<bool> RemoveIglSkillNerf { get; private set; }
@@ -74,9 +79,17 @@ namespace MatchEngineFixesAndBalance
             FixQuickSimUtilityInFights = Config.Bind("QuickSimBugfixes", "FixQuickSimUtilityInFights", true,
                 "Bug 4: Wire team carried utility scores into Quick Sim DoShootingChance.");
 
+            // QuickSimBalance & EconomyBalance
+            BalanceQuickSimSideAdvantage = Config.Bind("QuickSimBalance", "BalanceQuickSimSideAdvantage", true,
+                "Balance Quick Sim site defense vs 5-man T executes: cap fight wave size, apply defender cover/angle-hold advantage, fast-rotate a CT anchor on executes, normalize utility by fighter count, and fix contested plants / empty-site defuse odds.");
+            EnableQuickSimMapSideBalance = Config.Bind("QuickSimBalance", "EnableQuickSimMapSideBalance", true,
+                "Wire each map's aLaneDefendDifficulty / bLaneDefendDifficulty / midLaneDefendDifficulty from the database into Quick Sim lane hold cover & accuracy so CT-sided maps (Train/Overpass) and T-sided maps (Anubis) play accurately.");
+            FixEconomyDeathSpiral = Config.Bind("EconomyBalance", "FixEconomyDeathSpiral", true,
+                "Fix backwards eco cash reserve, lower full-buy threshold at high loss bonus ($2,900-$3,400) to break the eternal Fullbuy->HardEco death spiral, and upgrade carried Tier<=3 SMGs to rifles when flush on full-buy rounds.");
+
             // RealisticMatchVariance
             EnableAntiSnowballVariance = Config.Bind("RealisticMatchVariance", "EnableAntiSnowballVariance", true,
-                "Dampen UpdateCurrentSkills mood/cohesion/mapComfort/burnout cliffs, center consistency around 1.0 instead of a [0.5, 1.0] penalty-only cliff, and dampen GetMoodFromRounds by 0.45x.");
+                "Dampen UpdateCurrentSkills mood/cohesion/mapComfort/burnout cliffs and center consistency around 1.0 instead of a [0.5, 1.0] penalty-only cliff. Mood itself drops naturally so 2D mood UI and AI timeouts (< 70 avg mood) work properly.");
             RemoveIglSkillNerf = Config.Bind("RealisticMatchVariance", "RemoveIglSkillNerf", true,
                 "Remove the silent -10% non-mental skill nerf applied to every team's IGL in BaseMatchPlayer.UpdateCurrentSkills.");
             CompressBulletHitVariance = Config.Bind("RealisticMatchVariance", "CompressBulletHitVariance", true,

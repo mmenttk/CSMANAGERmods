@@ -39,6 +39,17 @@ namespace BetterRatingsAndAwards.Core
         public float OpeningKillDiffPerRound;
     }
 
+    public sealed class DynamicAwardBudget
+    {
+        public int MvpCount;
+        public int MinEvpCount;
+        public int MaxEvpCount;
+        public int TargetEvpCount;
+        public float EvpScoreFloor;
+        public float RelativeToMvpFloor;
+        public bool AllowGroupStageBreakoutEvp;
+    }
+
     public sealed class Top20Candidate
     {
         public int PlayerId;
@@ -229,13 +240,25 @@ namespace BetterRatingsAndAwards.Core
                 return 0f;
             }
 
-            float perfRating = c.PlayoffMaps > 0
-                ? 0.45f * c.OverallRating + 0.55f * c.PlayoffRating
-                : 0.90f * c.OverallRating;
+            float perfRating;
+            if (c.PlayoffMaps > 0)
+            {
+                float playoffWeight = forMvp
+                    ? Clamp(0.20f + 0.05f * c.PlayoffMaps, 0.25f, 0.50f)
+                    : Clamp(0.18f + 0.035f * c.PlayoffMaps, 0.20f, 0.40f);
+                perfRating = (1f - playoffWeight) * c.OverallRating + playoffWeight * c.PlayoffRating;
+            }
+            else
+            {
+                perfRating = 0.90f * c.OverallRating;
+            }
 
             if (c.GrandFinalMaps > 0)
             {
-                perfRating += 0.12f * (c.GrandFinalRating - c.OverallRating);
+                float gfDelta = c.GrandFinalRating - c.OverallRating;
+                perfRating += forMvp
+                    ? 0.12f * gfDelta
+                    : 0.08f * Math.Max(0f, gfDelta);
             }
 
             // Micro impact tie-breakers from ADR and opening duel differential
@@ -331,6 +354,281 @@ namespace BetterRatingsAndAwards.Core
                     {
                         result.Add(e.PlayerId);
                         added++;
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Computes a dynamic MVP/EVP award budget from tournament tier, field size, attending field strength
+        /// (Top-10 / Top-20 teams), and annual big-event calendar density.
+        /// Supports up to 13 EVPs on 20–32 team Majors/Super-Elites/Big Events (EPL S16 scale).
+        /// </summary>
+        public static DynamicAwardBudget ComputeDynamicAwardBudget(
+            string tier,
+            int reputation,
+            int teamCount,
+            int top10Teams,
+            int top20Teams,
+            int annualBigEvents,
+            int mvpOverride = -1,
+            int evpOverride = -1)
+        {
+            bool isMajor = string.Equals(tier, AwardTiers.Major, StringComparison.OrdinalIgnoreCase);
+            bool isSuperElite = string.Equals(tier, AwardTiers.SuperElite, StringComparison.OrdinalIgnoreCase);
+            bool isBigEvent = string.Equals(tier, AwardTiers.BigEvent, StringComparison.OrdinalIgnoreCase);
+            bool isMedium = string.Equals(tier, AwardTiers.Medium, StringComparison.OrdinalIgnoreCase);
+            bool isMinor = string.Equals(tier, AwardTiers.Minor, StringComparison.OrdinalIgnoreCase);
+
+            int effectiveAnnualBig = annualBigEvents <= 0 ? 14 : annualBigEvents;
+            bool stackedTier1 = top10Teams >= 6 || top20Teams >= 12;
+            bool strongField = top10Teams >= 3 || top20Teams >= 7;
+            bool weakField = top20Teams <= 2 && top10Teams == 0;
+            bool largeField = teamCount >= 20;
+            bool smallField = teamCount > 0 && teamCount <= 8;
+            bool tinyField = teamCount > 0 && teamCount <= 6;
+
+            int mvp = 0;
+            if (isMajor || isSuperElite || isBigEvent)
+            {
+                mvp = (weakField && reputation < 14 && !isMajor) ? 0 : 1;
+            }
+            else if (isMedium)
+            {
+                mvp = (strongField || effectiveAnnualBig <= 12) ? 1 : 0;
+            }
+            else if (isMinor)
+            {
+                mvp = stackedTier1 ? 1 : 0;
+            }
+
+            int minEvp = 0;
+            int maxEvp = 0;
+            float baseFloor = 9.99f;
+
+            if (isMajor)
+            {
+                minEvp = largeField ? 4 : 3;
+                maxEvp = largeField ? 12 : 9;
+                baseFloor = 1.10f;
+            }
+            else if (isSuperElite || (isBigEvent && stackedTier1))
+            {
+                minEvp = largeField ? 4 : 3;
+                maxEvp = largeField ? 11 : 8;
+                baseFloor = 1.11f;
+            }
+            else if (isBigEvent)
+            {
+                minEvp = largeField ? 3 : 2;
+                maxEvp = largeField ? 10 : 7;
+                baseFloor = 1.12f;
+            }
+            else if (isMedium)
+            {
+                minEvp = strongField ? 2 : 1;
+                maxEvp = strongField ? 6 : 4;
+                baseFloor = 1.14f;
+            }
+            else if (isMinor)
+            {
+                minEvp = 0;
+                maxEvp = strongField ? 3 : 2;
+                baseFloor = 1.16f;
+            }
+
+            // Calendar-density adaptation (applied before small/tiny caps)
+            if (effectiveAnnualBig <= 14 && maxEvp > 0)
+            {
+                maxEvp = Math.Min(13, maxEvp + 1);
+                baseFloor -= 0.01f;
+                if (isMajor || isSuperElite || isBigEvent)
+                {
+                    minEvp = Math.Min(maxEvp, Math.Max(minEvp, largeField ? 3 : 2));
+                }
+            }
+            else if (effectiveAnnualBig >= 19 && maxEvp > 0)
+            {
+                maxEvp = Math.Max(minEvp, maxEvp - 2);
+                baseFloor += 0.04f;
+            }
+
+            if (weakField && !isMajor && reputation < 16)
+            {
+                maxEvp = Math.Min(maxEvp, 3);
+                minEvp = Math.Min(minEvp, 1);
+                baseFloor += 0.04f;
+            }
+
+            if (tinyField)
+            {
+                maxEvp = Math.Min(maxEvp, 4);
+                minEvp = Math.Min(minEvp, 2);
+            }
+            else if (smallField)
+            {
+                maxEvp = Math.Min(maxEvp, 5);
+                minEvp = Math.Min(minEvp, 2);
+            }
+
+            if (mvpOverride >= 0)
+            {
+                mvp = Math.Min(1, mvpOverride);
+            }
+            if (evpOverride >= 0)
+            {
+                int capped = Math.Min(13, evpOverride);
+                minEvp = capped;
+                maxEvp = capped;
+            }
+
+            maxEvp = Math.Max(0, Math.Min(13, maxEvp));
+            minEvp = Math.Max(0, Math.Min(maxEvp, minEvp));
+
+            return new DynamicAwardBudget
+            {
+                MvpCount = mvp,
+                MinEvpCount = minEvp,
+                MaxEvpCount = maxEvp,
+                TargetEvpCount = (minEvp + maxEvp + 1) / 2,
+                EvpScoreFloor = baseFloor,
+                RelativeToMvpFloor = 0.72f,
+                AllowGroupStageBreakoutEvp = isMajor || isSuperElite || isBigEvent
+            };
+        }
+
+        /// <summary>
+        /// Selects MVP + dynamic merit-based EVPs inside the given budget envelope.
+        /// Stops awarding EVPs once remaining candidates fall below the placement-aware merit bar,
+        /// while backfilling up to MinEvpCount at prestigious events.
+        /// </summary>
+        public static List<int> SelectDynamicTournamentAwards(
+            List<TournamentMvpCandidate> candidates,
+            DynamicAwardBudget budget,
+            out int awardedMvpCount,
+            out int awardedEvpCount)
+        {
+            awardedMvpCount = 0;
+            awardedEvpCount = 0;
+            var result = new List<int>();
+            if (candidates == null || candidates.Count == 0 || budget == null)
+            {
+                return result;
+            }
+
+            var eligible = candidates.Where(c => c != null && c.PlayerId > 0 && c.TotalMaps > 0).ToList();
+            if (eligible.Count == 0)
+            {
+                return result;
+            }
+
+            var chosen = new HashSet<int>();
+            float mvpEvpScaleScore = 0f;
+
+            // Pick MVP(s)
+            if (budget.MvpCount > 0)
+            {
+                var mvpPool = eligible.Any(c => c.TotalMaps >= 2)
+                    ? eligible.Where(c => c.TotalMaps >= 2).ToList()
+                    : eligible;
+
+                var orderedMvps = mvpPool
+                    .OrderByDescending(c => ScoreMvpCandidate(c, forMvp: true))
+                    .ThenByDescending(c => c.TotalMaps)
+                    .ThenBy(c => c.TeamPlacement)
+                    .ToList();
+
+                foreach (var m in orderedMvps)
+                {
+                    if (awardedMvpCount >= budget.MvpCount) break;
+                    if (chosen.Add(m.PlayerId))
+                    {
+                        result.Add(m.PlayerId);
+                        awardedMvpCount++;
+                        if (mvpEvpScaleScore <= 0f)
+                        {
+                            mvpEvpScaleScore = ScoreMvpCandidate(m, forMvp: false);
+                        }
+                    }
+                }
+            }
+
+            if (budget.MaxEvpCount <= 0)
+            {
+                return result;
+            }
+
+            var evpBase = eligible.Where(c => !chosen.Contains(c.PlayerId)).ToList();
+            var evpPool = evpBase.Count(c => c.TotalMaps >= 2) >= Math.Max(1, budget.MinEvpCount)
+                ? evpBase.Where(c => c.TotalMaps >= 2).ToList()
+                : evpBase;
+
+            var orderedEvps = evpPool
+                .OrderByDescending(c => ScoreMvpCandidate(c, forMvp: false))
+                .ThenByDescending(c => c.TotalMaps)
+                .ThenBy(c => c.TeamPlacement)
+                .ToList();
+
+            // Pass 1: merit-based EVPs up to MaxEvpCount
+            int breakoutCount = 0;
+            foreach (var c in orderedEvps)
+            {
+                if (awardedEvpCount >= budget.MaxEvpCount) break;
+
+                float score = ScoreMvpCandidate(c, forMvp: false);
+                float required;
+                if (c.TeamPlacement <= 4)
+                {
+                    if (c.OverallRating < 1.10f) continue;
+                    required = budget.EvpScoreFloor;
+                }
+                else if (c.TeamPlacement <= 8)
+                {
+                    if (c.OverallRating < 1.13f) continue;
+                    required = budget.EvpScoreFloor + 0.02f;
+                }
+                else
+                {
+                    if (!budget.AllowGroupStageBreakoutEvp ||
+                        c.TeamPlacement > 16 ||
+                        c.TotalMaps < 5 ||
+                        c.OverallRating < 1.28f ||
+                        breakoutCount >= 2)
+                    {
+                        continue;
+                    }
+                    // Group-stage breakouts already lack playoff maps and carry a 0.765x placement/no-playoff penalty,
+                    // so evaluate their raw tournament rating + ADR against the elevated breakout floor instead of double-penalizing.
+                    score = c.OverallRating + (c.Adr > 0f ? Clamp((c.Adr - 74f) * 0.0012f, -0.04f, 0.05f) : 0f);
+                    required = budget.EvpScoreFloor + 0.14f;
+                }
+
+                float cappedMvpRef = Math.Min(mvpEvpScaleScore, 1.38f);
+                if (c.TeamPlacement <= 8 && cappedMvpRef > 0f && score < cappedMvpRef * budget.RelativeToMvpFloor)
+                {
+                    continue;
+                }
+                if (score >= required && chosen.Add(c.PlayerId))
+                {
+                    if (c.TeamPlacement > 8) breakoutCount++;
+                    result.Add(c.PlayerId);
+                    awardedEvpCount++;
+                }
+            }
+
+            // Pass 2: backfill up to MinEvpCount from remaining Top-8 standouts (>= 1.08 rating)
+            if (awardedEvpCount < budget.MinEvpCount)
+            {
+                foreach (var c in orderedEvps)
+                {
+                    if (awardedEvpCount >= budget.MinEvpCount) break;
+                    if (chosen.Contains(c.PlayerId)) continue;
+                    if (c.TeamPlacement <= 8 && c.OverallRating >= 1.08f && chosen.Add(c.PlayerId))
+                    {
+                        result.Add(c.PlayerId);
+                        awardedEvpCount++;
                     }
                 }
             }

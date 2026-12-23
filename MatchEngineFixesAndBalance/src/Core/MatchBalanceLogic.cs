@@ -215,5 +215,30 @@ namespace MatchEngineFixesAndBalance.Core
 
         public static float ComputeHitChanceSkillFactor(float skillsAverage) =>
             Lerp(0.90f, 1.06f, Clamp01(skillsAverage / 20f));
+
+        public static int CompareRecentMatchDesc(
+            int year1, int month1, int day1, int hour1, int id1,
+            int year2, int month2, int day2, int hour2, int id2)
+        {
+            int cmp = year2.CompareTo(year1);
+            if (cmp != 0) return cmp;
+            cmp = month2.CompareTo(month1);
+            if (cmp != 0) return cmp;
+            cmp = day2.CompareTo(day1);
+            if (cmp != 0) return cmp;
+            cmp = hour2.CompareTo(hour1);
+            if (cmp != 0) return cmp;
+            return id2.CompareTo(id1);
+        }
+
+        // Profile.StatTopSort: 0=all, 1=top50, 2=top30, 3=top10
+        public static bool IsCareerStatEligible(int filterRank, int opponentRank) => filterRank switch
+        {
+            0 => true,
+            1 => opponentRank >= 1,
+            2 => opponentRank >= 2,
+            3 => opponentRank == 3,
+            _ => false
+        };
     }
 }

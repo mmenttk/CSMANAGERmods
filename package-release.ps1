@@ -14,7 +14,8 @@ $Mods = @(
     "BetterRatingsAndAwards",
     "BetterTransfers",
     "MatchEngineFixesAndBalance",
-    "MR15Mode"
+    "MR15Mode",
+    "PlayerBiographies"
 )
 
 if (-not $SkipBuild) {

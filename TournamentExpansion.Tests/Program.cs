@@ -5,6 +5,7 @@ using BetterRatingsAndAwards.Core;
 using BetterTransfers.Core;
 using MatchEngineFixesAndBalance.Core;
 using MR15Mode.Core;
+using PlayerBiographies.Core;
 using TournamentExpansion.Core;
 using TournamentExpansion.Formats;
 using TournamentExpansion.Models;
@@ -135,12 +136,21 @@ namespace TournamentExpansion.Tests
             RunTest("Economy reserve decreases as loss bonus rises & AWPer reserves +600", TestMatchBalanceEcoReserve);
             RunTest("Full-buy threshold keeps T AK buy viable & avoids CT FAMAS bankruptcy", TestMatchBalanceFullBuyThreshold);
             RunTest("Carried Tier<=3 SMG upgrades to rifle on flush full buys", TestMatchBalanceUpgradeSmg);
+            RunTest("FindRecentMatches comparator sorts newest-first with id tie-break", TestMatchBalanceRecentMatchSortDesc);
+            RunTest("PlayerCareerStat Top 30 eligibility includes top30+top10 and excludes top50", TestMatchBalanceTop30Eligibility);
 
             Console.WriteLine("\n--- MrFormatLogic ---");
             RunTest("MR15 regulation and overtime win detection (16-14, 15-15 -> 19-17, 18-18 -> 22-20)", TestMr15RegulationAndOvertimeWins);
             RunTest("MR15 half boundaries and half numbers (reg 1-30, OT1 31-36, OT2 37-42)", TestMr15HalfBoundariesAndNumbers);
             RunTest("MR15 attacking side swaps in regulation and alternating OTs", TestMr15AttackingSideSwaps);
             RunTest("MR15 score weight scales cleanly against 16-round win target", TestMr15ScoreWeight);
+
+            Console.WriteLine("\n--- PlayerBiographies ---");
+            RunTest("Archetype priority resolves Legend/Meme/Flop/Fraud/Delusional AWPer cleanly", TestBioArchetypePriority);
+            RunTest("Roast and CleanFm tones differ cleanly with zero unresolved tokens", TestBioToneSwitchingAndNoUnresolvedTokens);
+            RunTest("Biography output is deterministic per milestone and cycles on reroll", TestBioDeterminismAndReroll);
+            RunTest("Empty 16yo prospect and rich legend produce safe data-driven trivia", TestBioRichLegendAndEmptyProspectEdgeCases);
+            RunTest("Scouting fog-of-war hides exact private personality/skill roasts", TestBioScoutingFogOfWar);
 
             Console.WriteLine($"\n=== Summary: {_passed} passed, {_failed} failed ===");
             return _failed == 0 ? 0 : 1;
@@ -1371,6 +1381,221 @@ namespace TournamentExpansion.Tests
             Assert(Math.Abs(even - 1.0f) < 0.001f, $"15-15 weight is 1.0 (got {even})");
             Assert(Math.Abs(blowout - mr12Blowout) < 0.001f, $"16-0 MR15 matches 13-0 MR12 ({blowout} vs {mr12Blowout})");
             Assert(loss >= 0.25f && loss < 0.5f, $"0-16 weight clamped low (got {loss})");
+        }
+
+        private static void TestMatchBalanceRecentMatchSortDesc()
+        {
+            var matches = new List<(int year, int month, int day, int hour, int id)>
+            {
+                (2026, 1, 10, 12, 1),
+                (2026, 7, 2, 15, 50),
+                (2026, 7, 2, 18, 52),
+                (2026, 7, 2, 18, 55),
+                (2027, 1, 5, 10, 100),
+                (2026, 6, 30, 20, 40)
+            };
+
+            matches.Sort((a, b) => MatchBalanceLogic.CompareRecentMatchDesc(
+                a.year, a.month, a.day, a.hour, a.id,
+                b.year, b.month, b.day, b.hour, b.id));
+
+            var top3Ids = matches.Take(3).Select(m => m.id).ToList();
+            AssertEqual(100, top3Ids[0], "Newest year sorts first");
+            AssertEqual(55, top3Ids[1], "Same-hour tie breaks by higher id");
+            AssertEqual(52, top3Ids[2], "Next same-hour id comes third");
+            AssertEqual(1, matches[matches.Count - 1].id, "Oldest match sorts last");
+        }
+
+        private static void TestBioArchetypePriority()
+        {
+            AssertEqual("Living Legend", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { MajorWins = 3 }, BioTone.Roast).Tagline, "3 Majors -> Living Legend");
+            AssertEqual("World-Class Legend", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { MajorWins = 3 }, BioTone.CleanFm).Tagline, "3 Majors Clean -> World-Class Legend");
+            AssertEqual("Carried to a Major", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { MajorWins = 1, TotalMaps = 50, CareerRating = 0.89f }, BioTone.Roast).Tagline, "Low-rating Major winner");
+            AssertEqual("Contract Jail Inmate", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { IsBenched = true, MonthsBenchedOrFree = 9 }, BioTone.Roast).Tagline, "Benched 9 months");
+            AssertEqual("Million-Dollar Flop", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { BiggestBuyoutFee = 1_200_000, CurrentTeamMaps = 25, CurrentTeamRating = 0.90f }, BioTone.Roast).Tagline, "Buyout flop");
+            AssertEqual("Paycheck Stealer", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { YearlySalary = 240_000, TotalMaps = 40, CareerRating = 0.85f }, BioTone.Roast).Tagline, "High salary low rating");
+            AssertEqual("Uncrowned King", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { MajorWins = 0, BestTop20Rank = 2 }, BioTone.Roast).Tagline, "Top-2 no Major");
+            AssertEqual("Group-Stage Merchant", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { TotalMaps = 60, CareerRating = 1.20f, Top10Maps = 20, Top10Rating = 1.00f }, BioTone.Roast).Tagline, "Top-10 drop");
+            AssertEqual("Big-Game Merchant", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { TotalMaps = 60, CareerRating = 1.05f, Top10Maps = 20, Top10Rating = 1.15f }, BioTone.Roast).Tagline, "Top-10 rise");
+            AssertEqual("Delusional AWPer", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { DesireToAwp = 17, Snipers = 8 }, BioTone.Roast).Tagline, "Wants AWP bad snipers");
+            AssertEqual("All-Aim No-Brain", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { Tracking = 17, SprayControl = 16, Reactions = 17, CrosshairPlacement = 16, Flicks = 17, Overview = 8, Decisions = 8, Teamwork = 9, Composure = 9 }, BioTone.Roast).Tagline, "All aim no brain");
+            AssertEqual("300 IQ, 0.78 Rating", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { AssignedIgl = "Primary", Overview = 17, Decisions = 17, Teamwork = 16, Composure = 15, Tracking = 9, SprayControl = 8, Reactions = 9, CrosshairPlacement = 9, Flicks = 8 }, BioTone.Roast).Tagline, "Brain IGL");
+            AssertEqual("Suitcase Pro", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { SaleCount = 5 }, BioTone.Roast).Tagline, "5 sales");
+            AssertEqual("Academy Gamble", BiographyGenerator.ResolveArchetype(new PlayerBioSnapshot { Age = 17, IsAcademy = true }, BioTone.Roast).Tagline, "Academy kid");
+
+            AssertEqual(false, BiographyGenerator.IsMajorEvent(0, false, "IEM Katowice 2026"), "IEM Katowice is NOT a Major");
+            AssertEqual(false, BiographyGenerator.IsMajorEvent(0, false, "IEM Cologne 2026"), "IEM Cologne is NOT a Major");
+            AssertEqual(true, BiographyGenerator.IsMajorEvent(1500000, true, "Cape Town Major 2026"), "Cape Town Major IS a Major");
+            AssertEqual(true, BiographyGenerator.IsMajorEvent(500000, false, "Championship 2026"), "Sticker-money event IS a Major");
+        }
+
+        private static void TestMatchBalanceTop30Eligibility()
+        {
+            // all = 0
+            for (int rk = 0; rk <= 3; rk++)
+                AssertEqual(true, MatchBalanceLogic.IsCareerStatEligible(0, rk), $"all includes {rk}");
+
+            // top50 = 1
+            AssertEqual(false, MatchBalanceLogic.IsCareerStatEligible(1, 0), "top50 excludes all(0)");
+            for (int rk = 1; rk <= 3; rk++)
+                AssertEqual(true, MatchBalanceLogic.IsCareerStatEligible(1, rk), $"top50 includes {rk}");
+
+            // top30 = 2 (vanilla bug excluded 2 and included 1!)
+            AssertEqual(false, MatchBalanceLogic.IsCareerStatEligible(2, 0), "top30 excludes all(0)");
+            AssertEqual(false, MatchBalanceLogic.IsCareerStatEligible(2, 1), "top30 excludes top50(1)");
+            AssertEqual(true, MatchBalanceLogic.IsCareerStatEligible(2, 2), "top30 includes top30(2)");
+            AssertEqual(true, MatchBalanceLogic.IsCareerStatEligible(2, 3), "top30 includes top10(3)");
+
+            // top10 = 3
+            AssertEqual(false, MatchBalanceLogic.IsCareerStatEligible(3, 0), "top10 excludes all(0)");
+            AssertEqual(false, MatchBalanceLogic.IsCareerStatEligible(3, 1), "top10 excludes top50(1)");
+            AssertEqual(false, MatchBalanceLogic.IsCareerStatEligible(3, 2), "top10 excludes top30(2)");
+            AssertEqual(true, MatchBalanceLogic.IsCareerStatEligible(3, 3), "top10 includes top10(3)");
+        }
+
+        private static void TestBioToneSwitchingAndNoUnresolvedTokens()
+        {
+            var snap = new PlayerBioSnapshot
+            {
+                PlayerId = 42,
+                Name = "TestStar",
+                Age = 24,
+                NationName = "France",
+                CurrentTeamId = 1,
+                CurrentTeamName = "Vitality",
+                YearlySalary = 250_000,
+                TotalMaps = 90,
+                CareerRating = 1.25f,
+                Top10Maps = 30,
+                Top10Rating = 1.34f,
+                MajorWins = 1,
+                STierWins = 2,
+                MvpCount = 2,
+                EvpCount = 3,
+                Top20Appearances = 2,
+                BestTop20Rank = 3,
+                BestTop20Year = 2025,
+                Tracking = 17, SprayControl = 16, Reactions = 17, CrosshairPlacement = 17, Flicks = 18,
+                Rifles = 18, Snipers = 17, Pistols = 15, Smgs = 14, Overview = 15, Decisions = 15,
+                Composure = 16, Teamwork = 14, Consistency = 15, Utility = 13,
+                RivalNames = new List<string> { "RivalGuy" },
+                DislikedMaps = new List<string> { "Anubis" },
+                LanguageNames = new List<string> { "French", "English", "Spanish" }
+            };
+
+            var roast = BiographyGenerator.Generate(snap, BioTone.Roast, false, 0);
+            var clean = BiographyGenerator.Generate(snap, BioTone.CleanFm, false, 0);
+
+            Assert(roast.Sections.Count == 4 && clean.Sections.Count == 4, "Both tones emit 4 sections");
+            Assert(roast.Tagline != clean.Tagline, "Tagline differs between Roast and CleanFm");
+            Assert(roast.PlainTextForClipboard != clean.PlainTextForClipboard, "Body text differs between tones");
+            Assert(!roast.PlainTextForClipboard.Contains("{") && !roast.PlainTextForClipboard.Contains("}"), "No unresolved tokens in Roast");
+            Assert(!clean.PlainTextForClipboard.Contains("{") && !clean.PlainTextForClipboard.Contains("}"), "No unresolved tokens in CleanFm");
+        }
+
+        private static void TestBioDeterminismAndReroll()
+        {
+            var snap = new PlayerBioSnapshot
+            {
+                PlayerId = 77,
+                Name = "Steady",
+                Age = 23,
+                NationName = "Denmark",
+                CurrentTeamId = 2,
+                CurrentTeamName = "Astralis",
+                CurrentYear = 2026,
+                TotalMaps = 40,
+                CareerRating = 1.08f
+            };
+
+            var a = BiographyGenerator.Generate(snap, BioTone.Roast, false, 0);
+            var b = BiographyGenerator.Generate(snap, BioTone.Roast, false, 0);
+            AssertEqual(a.PlainTextForClipboard, b.PlainTextForClipboard, "Same snapshot and reroll offset produce identical bio");
+
+            bool anyDiff = false;
+            for (int r = 1; r <= 6; r++)
+            {
+                var c = BiographyGenerator.Generate(snap, BioTone.Roast, false, r);
+                if (c.PlainTextForClipboard != a.PlainTextForClipboard)
+                {
+                    anyDiff = true;
+                    break;
+                }
+            }
+            Assert(anyDiff, "Rerolling produces alternate phrasing");
+
+            snap.MajorWins = 1;
+            var milestone = BiographyGenerator.Generate(snap, BioTone.Roast, false, 0);
+            Assert(milestone.Tagline != a.Tagline, "Winning a Major updates tagline automatically");
+        }
+
+        private static void TestBioRichLegendAndEmptyProspectEdgeCases()
+        {
+            var rookie = new PlayerBioSnapshot
+            {
+                PlayerId = 9001,
+                Name = "BabyAim",
+                Age = 16,
+                NationName = "Mongolia",
+                IsAcademy = true,
+                CurrentTeamId = 10,
+                CurrentTeamName = "The MongolZ"
+            };
+            var rookieBio = BiographyGenerator.Generate(rookie, BioTone.Roast, false, 0);
+            Assert(rookieBio.Sections.All(sec => !string.IsNullOrWhiteSpace(sec.Body)), "Rookie sections all populated");
+            Assert(rookieBio.TriviaBullets.Count >= 2, "Rookie gets fallback trivia");
+            Assert(!rookieBio.PlainTextForClipboard.Contains("{"), "Rookie has no unresolved tokens");
+
+            var flop = new PlayerBioSnapshot
+            {
+                PlayerId = 9002,
+                Name = "BigTicket",
+                Age = 26,
+                NationName = "Bosnia",
+                CurrentTeamId = 5,
+                CurrentTeamName = "Falcons",
+                BiggestBuyoutFee = 1_400_000,
+                BiggestBuyoutFromTeam = "G2",
+                BiggestBuyoutToTeam = "Falcons",
+                BiggestBuyoutYear = 2026,
+                CurrentTeamMaps = 34,
+                CurrentTeamRating = 0.91f,
+                TotalMaps = 34,
+                CareerRating = 0.91f,
+                RivalNames = new List<string> { "NiKo" },
+                DislikedMaps = new List<string> { "Anubis" },
+                LanguageNames = new List<string> { "English", "Bosnian", "German" },
+                DesireToAwp = 17,
+                Snipers = 8
+            };
+            var flopBio = BiographyGenerator.Generate(flop, BioTone.Roast, false, 0);
+            AssertEqual("Million-Dollar Flop", flopBio.Tagline, "Flop archetype");
+            Assert(flopBio.PlainTextForClipboard.Contains("$1,400,000"), "Exact buyout fee included");
+            Assert(flopBio.TriviaBullets.Any(t => t.Contains("NiKo")), "Rival name included in trivia");
+            Assert(flopBio.TriviaBullets.Any(t => t.Contains("Anubis")), "Disliked map included in trivia");
+        }
+
+        private static void TestBioScoutingFogOfWar()
+        {
+            var snap = new PlayerBioSnapshot
+            {
+                PlayerId = 55,
+                Name = "MysteryMan",
+                Age = 21,
+                NationName = "Poland",
+                CurrentTeamId = 3,
+                CurrentTeamName = "ENCE",
+                ScoutingKnowledge = 2,
+                DesireToAwp = 18,
+                Snipers = 6,
+                KindMean = 19,
+                BurnoutTotal = 85f
+            };
+
+            var fogBio = BiographyGenerator.Generate(snap, BioTone.Roast, respectFogOfWar: true, rerollOffset: 0);
+            Assert(!fogBio.PlainTextForClipboard.Contains("18/20"), "Fog-of-war hides exact AWP desire");
+            Assert(!fogBio.PlainTextForClipboard.Contains("85%"), "Fog-of-war hides exact burnout");
+            Assert(fogBio.Sections[3].Body.Contains("fog-of-war"), "Fog-of-war emits rumor prose");
         }
     }
 }

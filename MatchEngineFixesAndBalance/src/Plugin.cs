@@ -26,6 +26,8 @@ namespace MatchEngineFixesAndBalance
         internal static ConfigEntry<bool> FixSkillCap20 { get; private set; }
         internal static ConfigEntry<bool> FixAITimeoutHijack { get; private set; }
         internal static ConfigEntry<bool> Fix2DShootingHesitation { get; private set; }
+        internal static ConfigEntry<bool> FixRecentMatchesSort { get; private set; }
+        internal static ConfigEntry<bool> FixTop30StatFilter { get; private set; }
 
         // QuickSimBugfixes (1.12013 spec)
         internal static ConfigEntry<bool> FixQuickSimMultiManFights { get; private set; }
@@ -68,6 +70,10 @@ namespace MatchEngineFixesAndBalance
                 "Bug 9: Do not run AI pep talk or tactical changes when the player called the timeout.");
             Fix2DShootingHesitation = Config.Bind("CoreBugfixes", "Fix2DShootingHesitation", true,
                 "Bug 10: Remove shooting hesitation in clear LOS when residual recoil is below 0.25f.");
+            FixRecentMatchesSort = Config.Bind("CoreBugfixes", "FixRecentMatchesSort", true,
+                "Bug 11: Sort DataHandler.FindRecentMatches newest-first (descending) instead of oldest-first so News Recent Matches and H2H panels show actual recent matches.");
+            FixTop30StatFilter = Config.Bind("CoreBugfixes", "FixTop30StatFilter", true,
+                "Bug 12: Fix PlayerCareerStat.IsEligible(top30) checking opponentRank != top30 instead of opponentRank >= top30 (top30 + top10).");
 
             // QuickSimBugfixes
             FixQuickSimMultiManFights = Config.Bind("QuickSimBugfixes", "FixQuickSimMultiManFights", true,

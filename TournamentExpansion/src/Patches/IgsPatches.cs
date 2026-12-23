@@ -29,7 +29,7 @@ namespace TournamentExpansion.Patches
         /// Ensures database rules are loaded for active saves and chronologically backfills any
         /// already-concluded eligible tournaments into igsState (without retroactive cash payout).
         /// </summary>
-        private static void EnsureIgsBackfilled()
+        private static void EnsureIgsBackfilled(int excludeTournamentId = 0)
         {
             ExtensionRegistry.EnsureDatabaseConfigLoadedForActiveSave();
             var igsCfg = ExtensionRegistry.GetIgsConfig();
@@ -43,7 +43,7 @@ namespace TournamentExpansion.Patches
             igsState.processedTournamentIds ??= new List<int>();
 
             var candidates = DataHandler.tournaments.tournaments
-                .Where(t => t != null && t.outdated && t.id > 0 && !igsState.processedTournamentIds.Contains(t.id))
+                .Where(t => t != null && t.outdated && t.id > 0 && t.id != excludeTournamentId && !igsState.processedTournamentIds.Contains(t.id))
                 .Where(t =>
                 {
                     string tier = ExtensionRegistry.GetIgsEventTier(t.template);
@@ -131,7 +131,7 @@ namespace TournamentExpansion.Patches
 
             try
             {
-                EnsureIgsBackfilled();
+                EnsureIgsBackfilled(__instance.id);
                 var igsCfg = ExtensionRegistry.GetIgsConfig();
                 if (igsCfg == null || !igsCfg.enabled)
                 {

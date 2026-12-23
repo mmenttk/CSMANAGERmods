@@ -21,6 +21,9 @@
     <Compile Include="..\BetterTransfers\src\Core\AiTransferLogic.cs" Link="BetterTransfers\AiTransferLogic.cs" />
     <Compile Include="..\MatchEngineFixesAndBalance\src\Core\MatchBalanceLogic.cs" Link="MatchEngineFixesAndBalance\MatchBalanceLogic.cs" />
     <Compile Include="..\MR15Mode\src\Core\MrFormatLogic.cs" Link="MR15Mode\MrFormatLogic.cs" />
+    <Compile Include="..\PlayerBiographies\src\Core\BioModels.cs" Link="PlayerBiographies\BioModels.cs" />
+    <Compile Include="..\PlayerBiographies\src\Core\BiographyTemplates.cs" Link="PlayerBiographies\BiographyTemplates.cs" />
+    <Compile Include="..\PlayerBiographies\src\Core\BiographyGenerator.cs" Link="PlayerBiographies\BiographyGenerator.cs" />
   </ItemGroup>
 
 </Project>

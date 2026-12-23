@@ -412,5 +412,81 @@ namespace MatchEngineFixesAndBalance.Patches
                 __result = 1.0f;
             }
         }
+
+        // ===== Bug 11 — News / H2H: DataHandler.FindRecentMatches Sorts Oldest-First =====
+        [HarmonyPatch(typeof(DataHandler), nameof(DataHandler.FindRecentMatches))]
+        [HarmonyPrefix]
+        public static bool FindRecentMatches_SortDescending_Prefix(
+            int team1Id, int team2Id, int maxMatches, ref List<Match> __result)
+        {
+            if (!IsModActive || (Plugin.FixRecentMatchesSort != null && !Plugin.FixRecentMatchesSort.Value))
+            {
+                return true;
+            }
+
+            if (DataHandler.matches?.matches == null)
+            {
+                __result = new List<Match>();
+                return false;
+            }
+
+            List<Match> list;
+            if (team1Id != 0 && team2Id != 0)
+            {
+                list = DataHandler.matches.matches.FindAll(
+                    x => x != null && x.IsFinished() && x.ContainsTeam(team1Id) && x.ContainsTeam(team2Id));
+            }
+            else if (team1Id != 0)
+            {
+                list = DataHandler.matches.matches.FindAll(
+                    x => x != null && x.IsFinished() && x.ContainsTeam(team1Id));
+            }
+            else if (team2Id != 0)
+            {
+                list = DataHandler.matches.matches.FindAll(
+                    x => x != null && x.IsFinished() && x.ContainsTeam(team2Id));
+            }
+            else
+            {
+                list = DataHandler.matches.matches.FindAll(
+                    x => x != null && x.IsFinished());
+            }
+
+            list.Sort((m1, m2) =>
+            {
+                Datetime dt1 = m1?.datetime;
+                Datetime dt2 = m2?.datetime;
+                return MatchBalanceLogic.CompareRecentMatchDesc(
+                    dt1?.year ?? 0, dt1?.month ?? 0, dt1?.day ?? 0, dt1?.hour ?? 0, m1?.id ?? 0,
+                    dt2?.year ?? 0, dt2?.month ?? 0, dt2?.day ?? 0, dt2?.hour ?? 0, m2?.id ?? 0);
+            });
+
+            if (maxMatches <= 0)
+            {
+                list.Clear();
+            }
+            else if (list.Count > maxMatches)
+            {
+                list.RemoveRange(maxMatches, list.Count - maxMatches);
+            }
+
+            __result = list;
+            return false;
+        }
+
+        // ===== Bug 12 — Career Stats: PlayerCareerStat.IsEligible(top30) Excludes Top 30 & Includes Top 50 =====
+        [HarmonyPatch(typeof(PlayerCareerStat), nameof(PlayerCareerStat.IsEligible))]
+        [HarmonyPrefix]
+        public static bool IsEligible_FixTop30_Prefix(
+            PlayerCareerStat __instance, Profile.StatTopSort statTopSortToUse, ref bool __result)
+        {
+            if (!IsModActive || (Plugin.FixTop30StatFilter != null && !Plugin.FixTop30StatFilter.Value) || __instance == null)
+            {
+                return true;
+            }
+
+            __result = MatchBalanceLogic.IsCareerStatEligible((int)statTopSortToUse, (int)__instance.opponentRank);
+            return false;
+        }
     }
 }

@@ -396,6 +396,81 @@ namespace BetterRatingsAndAwards.Patches
             }
         }
 
+        /// <summary>
+        /// Prevents large dynamic EVP lists (8-13 players) from expanding the concluded awards block
+        /// and crushing the TournamentPageStatus label ("Concluded") into a vertical 1-char column.
+        /// </summary>
+        [HarmonyPatch(typeof(DashboardManager), "ShowTournamentPage")]
+        [HarmonyPostfix]
+        public static void ShowTournamentPage_FixHeaderLayout_Postfix(DashboardManager __instance)
+        {
+            if ((Plugin.EnableMod != null && !Plugin.EnableMod.Value) || __instance == null)
+            {
+                return;
+            }
+
+            var root = UiTournamentPageRootField?.GetValue(__instance) as VisualElement;
+            if (root == null)
+            {
+                return;
+            }
+
+            var mainInfo = root.Q<VisualElement>("TournamentPageMainInfo");
+            var statusLbl = (mainInfo ?? root).Q<Label>("TournamentPageStatus");
+            if (statusLbl != null)
+            {
+                statusLbl.style.flexShrink = 0;
+                bool isSingleWord = !string.IsNullOrEmpty(statusLbl.text) && !statusLbl.text.Trim().Contains(" ");
+                statusLbl.style.whiteSpace = isSingleWord ? WhiteSpace.NoWrap : WhiteSpace.Normal;
+
+                var immediateParent = statusLbl.parent;
+                if (immediateParent != null && immediateParent != mainInfo)
+                {
+                    immediateParent.style.minWidth = 96;
+                }
+
+                var anc = statusLbl.parent;
+                for (int hops = 0; hops < 3 && anc != null && anc != mainInfo; hops++)
+                {
+                    anc.style.flexShrink = 0;
+                    anc = anc.parent;
+                }
+            }
+
+            var concludedContainer = root.Q<VisualElement>("TournamentPageConcludedContainer");
+            if (concludedContainer != null)
+            {
+                concludedContainer.style.flexShrink = 1;
+                concludedContainer.style.maxWidth = 340;
+            }
+
+            var evpContainer = root.Q<VisualElement>("TournamentPageEvpContainer");
+            if (evpContainer != null)
+            {
+                evpContainer.style.flexShrink = 1;
+                evpContainer.style.maxWidth = 330;
+            }
+
+            var evpLabels = evpContainer?.Query<Label>(null, "tournament-page-evp-name").ToList();
+            if (evpLabels != null && evpLabels.Count > 0)
+            {
+                var evpRow = evpLabels[0].parent;
+                if (evpRow != null)
+                {
+                    evpRow.style.flexWrap = Wrap.Wrap;
+                    evpRow.style.flexShrink = 1;
+                    evpRow.style.maxWidth = 330;
+                }
+
+                foreach (var lbl in evpLabels)
+                {
+                    if (lbl == null) continue;
+                    lbl.style.whiteSpace = WhiteSpace.NoWrap;
+                    lbl.style.flexShrink = 0;
+                }
+            }
+        }
+
         private static bool UseDynamicAwards =>
             Plugin.EnableDynamicMvpEvp == null || Plugin.EnableDynamicMvpEvp.Value;
 
@@ -1063,8 +1138,9 @@ namespace BetterRatingsAndAwards.Patches
 
         /// <summary>
         /// Replaces vanilla Dec 23 Top 20 Players of the Year calculation with full HLTV-style
-        /// balanced weighting (Top-10 / Top-30 / Big-Event / All ratings + prestige-weighted MVP/EVPs).
-        /// Lets Dec 30 award ceremony &amp; emails run vanilla using our populated playerOfTheYearScores.
+        /// balanced weighting (Top-10 / Top-30 / Big-Event / All ratings + prestige-weighted MVP/EVPs),
+        /// AND refreshes scores on Dec 30 (preserving the player's CSTV vote) so late-December
+        /// Majors/events ending Dec 24-29 are never missed.
         /// </summary>
         [HarmonyPatch(typeof(DashboardManager), "CheckForPlayerOfTheYearEvents")]
         [HarmonyPrefix]
@@ -1078,7 +1154,12 @@ namespace BetterRatingsAndAwards.Patches
             {
                 return true;
             }
-            if (DataHandler.datetime == null || DataHandler.datetime.month != 12 || DataHandler.datetime.day != 23)
+            if (DataHandler.datetime == null || DataHandler.datetime.month != 12)
+            {
+                return true;
+            }
+            int day = DataHandler.datetime.day;
+            if (day != 23 && day != 30)
             {
                 return true;
             }
@@ -1090,129 +1171,149 @@ namespace BetterRatingsAndAwards.Patches
             try
             {
                 int year = DataHandler.datetime.year;
-                var scored = new List<(PlayerOfTheYearScore entry, float score)>();
 
-                foreach (var player in DataHandler.players.players)
+                if (day == 23)
                 {
-                    if (player == null) continue;
+                    ComputeAndPopulateTop20Scores(year, votedPlayerId: 0);
 
-                    var stats = player.GetCareerStats();
-                    if (stats == null || stats.Count == 0) continue;
-
-                    float top10Sum = 0f, top30Sum = 0f, allSum = 0f, bigSum = 0f;
-                    int top10Matches = 0, top30Matches = 0, allMatches = 0, bigMatches = 0;
-
-                    foreach (var cs in stats)
+                    EmailFunctions.PopulateAndSendMail(new Email
                     {
-                        if (cs == null || cs.year != year) continue;
-                        int mc = cs.matchesWon + cs.matchesLost;
-                        if (mc <= 0) continue;
+                        senderName = "CSTV",
+                        senderAddress = "CSTV",
+                        senderDomainNumber = 0,
+                        senderLogoType = Email.LogoType.cstv,
+                        type = EmailFunctions.EmailType.cstvAwardsVote,
+                        mustRespond = true
+                    });
 
-                        allSum += cs.accumulativeRating;
-                        allMatches += mc;
-
-                        if (cs.IsEligible(Profile.StatTopSort.top10))
-                        {
-                            top10Sum += cs.accumulativeRating;
-                            top10Matches += mc;
-                        }
-                        if (cs.IsEligible(Profile.StatTopSort.top30))
-                        {
-                            top30Sum += cs.accumulativeRating;
-                            top30Matches += mc;
-                        }
-
-                        ResolveTemplateTier(cs.tournamentTemplate, out float evWeight);
-                        if (evWeight >= 0.65f)
-                        {
-                            bigSum += cs.accumulativeRating;
-                            bigMatches += mc;
-                        }
-                    }
-
-                    if (allMatches < 10) continue;
-
-                    float weightedMvp = 0f, weightedEvp = 0f, weightedWin = 0f;
-                    int mvpCount = 0, evpCount = 0;
-
-                    if (player.playerAwards != null)
-                    {
-                        foreach (var a in player.playerAwards)
-                        {
-                            if (a == null || a.year != year) continue;
-                            ResolveTemplateTier(a.tournamentTemplate, out float w);
-
-                            if (a.type == PlayerAward.Type.mvp)
-                            {
-                                weightedMvp += w;
-                                mvpCount++;
-                            }
-                            else if (a.type == PlayerAward.Type.evp)
-                            {
-                                weightedEvp += w;
-                                evpCount++;
-                            }
-                            else if (a.type == PlayerAward.Type.win)
-                            {
-                                weightedWin += w;
-                            }
-                        }
-                    }
-
-                    var candidate = new Top20Candidate
-                    {
-                        PlayerId = player.id,
-                        Top10Rating = top10Matches > 0 ? top10Sum / top10Matches : 0f,
-                        Top10Matches = top10Matches,
-                        Top30Rating = top30Matches > 0 ? top30Sum / top30Matches : 0f,
-                        Top30Matches = top30Matches,
-                        AllRating = allMatches > 0 ? allSum / allMatches : 0f,
-                        AllMatches = allMatches,
-                        BigEventRating = bigMatches > 0 ? bigSum / bigMatches : 0f,
-                        BigEventMatches = bigMatches,
-                        WeightedMvpPoints = weightedMvp,
-                        WeightedEvpPoints = weightedEvp,
-                        WeightedWinPoints = weightedWin,
-                        MvpCount = mvpCount,
-                        EvpCount = evpCount
-                    };
-
-                    float score = RatingAndAwardsLogic.ComputeTop20Score(candidate);
-                    if (score <= 0f) continue;
-
-                    float blendedRating = RatingAndAwardsLogic.ComputeBlendedTop20Rating(candidate);
-                    scored.Add((new PlayerOfTheYearScore
-                    {
-                        playerId = player.id,
-                        score = score,
-                        rating = blendedRating
-                    }, score));
+                    Plugin.Log?.LogInfo(
+                        $"[Top20] Computed HLTV-style Top {DataHandler.profile.playerOfTheYearScores.Count} Players of {year}.");
+                    return false;
                 }
 
-                DataHandler.profile.playerOfTheYearScores.Clear();
-                foreach (var item in scored.OrderByDescending(x => x.score).Take(20))
-                {
-                    DataHandler.profile.playerOfTheYearScores.Add(item.entry);
-                }
-
-                EmailFunctions.PopulateAndSendMail(new Email
-                {
-                    senderName = "CSTV",
-                    senderAddress = "CSTV",
-                    senderDomainNumber = 0,
-                    senderLogoType = Email.LogoType.cstv,
-                    type = EmailFunctions.EmailType.cstvAwardsVote,
-                    mustRespond = true
-                });
+                // Dec 30: refresh scores to capture Dec 24-29 Majors/events while preserving CSTV #1 vote,
+                // then let vanilla run to send cstvAwardsResult, grant top20 awards, and trigger achievements.
+                int votedPlayerId = DataHandler.profile.playerOfTheYearScores?
+                    .FirstOrDefault(x => x != null && x.profileVote)?.playerId ?? 0;
+                ComputeAndPopulateTop20Scores(year, votedPlayerId);
 
                 Plugin.Log?.LogInfo(
-                    $"[Top20] Computed HLTV-style Top {DataHandler.profile.playerOfTheYearScores.Count} Players of {year}.");
-                return false;
+                    $"[Top20] Refreshed HLTV-style Top 20 on Dec 30 for {year} (capturing late-December events; profileVote={votedPlayerId}).");
+                return true;
             }
             catch (Exception ex)
             {
                 Plugin.Log?.LogError($"[Top20] Error in CheckForPlayerOfTheYearEvents_Prefix: {ex}");
                 return true;
+            }
+        }
+
+        private static void ComputeAndPopulateTop20Scores(int year, int votedPlayerId)
+        {
+            var scored = new List<PlayerOfTheYearScore>();
+
+            foreach (var player in DataHandler.players.players)
+            {
+                if (player == null) continue;
+
+                var stats = player.GetCareerStats();
+                if (stats == null || stats.Count == 0) continue;
+
+                float top10Sum = 0f, top30Sum = 0f, allSum = 0f, bigSum = 0f;
+                int top10Matches = 0, top30Matches = 0, allMatches = 0, bigMatches = 0;
+
+                foreach (var cs in stats)
+                {
+                    if (cs == null || cs.year != year) continue;
+                    int mc = cs.matchesWon + cs.matchesLost;
+                    if (mc <= 0) continue;
+
+                    allSum += cs.accumulativeRating;
+                    allMatches += mc;
+
+                    if (cs.IsEligible(Profile.StatTopSort.top10))
+                    {
+                        top10Sum += cs.accumulativeRating;
+                        top10Matches += mc;
+                    }
+                    if (cs.opponentRank == Profile.StatTopSort.top30 || cs.opponentRank == Profile.StatTopSort.top10)
+                    {
+                        top30Sum += cs.accumulativeRating;
+                        top30Matches += mc;
+                    }
+
+                    ResolveTemplateTier(cs.tournamentTemplate, out float evWeight);
+                    if (evWeight >= 0.65f)
+                    {
+                        bigSum += cs.accumulativeRating;
+                        bigMatches += mc;
+                    }
+                }
+
+                if (allMatches < 10) continue;
+
+                float weightedMvp = 0f, weightedEvp = 0f, weightedWin = 0f;
+                int mvpCount = 0, evpCount = 0;
+
+                if (player.playerAwards != null)
+                {
+                    foreach (var a in player.playerAwards)
+                    {
+                        if (a == null || a.year != year) continue;
+                        ResolveTemplateTier(a.tournamentTemplate, out float w);
+
+                        if (a.type == PlayerAward.Type.mvp)
+                        {
+                            weightedMvp += w;
+                            mvpCount++;
+                        }
+                        else if (a.type == PlayerAward.Type.evp)
+                        {
+                            weightedEvp += w;
+                            evpCount++;
+                        }
+                        else if (a.type == PlayerAward.Type.win)
+                        {
+                            weightedWin += w;
+                        }
+                    }
+                }
+
+                var candidate = new Top20Candidate
+                {
+                    PlayerId = player.id,
+                    Top10Rating = top10Matches > 0 ? top10Sum / top10Matches : 0f,
+                    Top10Matches = top10Matches,
+                    Top30Rating = top30Matches > 0 ? top30Sum / top30Matches : 0f,
+                    Top30Matches = top30Matches,
+                    AllRating = allMatches > 0 ? allSum / allMatches : 0f,
+                    AllMatches = allMatches,
+                    BigEventRating = bigMatches > 0 ? bigSum / bigMatches : 0f,
+                    BigEventMatches = bigMatches,
+                    WeightedMvpPoints = weightedMvp,
+                    WeightedEvpPoints = weightedEvp,
+                    WeightedWinPoints = weightedWin,
+                    MvpCount = mvpCount,
+                    EvpCount = evpCount
+                };
+
+                float score = RatingAndAwardsLogic.ComputeTop20Score(candidate);
+                if (score <= 0f) continue;
+
+                float blendedRating = RatingAndAwardsLogic.ComputeBlendedTop20Rating(candidate);
+                scored.Add(new PlayerOfTheYearScore
+                {
+                    playerId = player.id,
+                    score = score,
+                    rating = blendedRating,
+                    profileVote = votedPlayerId > 0 && player.id == votedPlayerId
+                });
+            }
+
+            DataHandler.profile.playerOfTheYearScores.Clear();
+            foreach (var entry in scored.OrderByDescending(x => x.GetScore()).Take(20))
+            {
+                DataHandler.profile.playerOfTheYearScores.Add(entry);
             }
         }
     }

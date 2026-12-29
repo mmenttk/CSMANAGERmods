@@ -55,6 +55,8 @@ namespace TournamentExpansion.Models
         public int minChampionshipWins = 1;
         public int grandSlamPrize = 1000000;
         public int spoilerBonus = 100000;
+        public bool trackByPlayerCore = true;
+        public int minCoreSize = 3;
         public List<IgsEventRule> eventRules = new List<IgsEventRule>();
 
         public IgsConfig Clone()
@@ -67,6 +69,8 @@ namespace TournamentExpansion.Models
                 minChampionshipWins = Math.Max(0, minChampionshipWins),
                 grandSlamPrize = Math.Max(0, grandSlamPrize),
                 spoilerBonus = Math.Max(0, spoilerBonus),
+                trackByPlayerCore = trackByPlayerCore,
+                minCoreSize = minCoreSize > 0 ? minCoreSize : 3,
                 eventRules = new List<IgsEventRule>()
             };
             if (eventRules != null)
@@ -117,6 +121,8 @@ namespace TournamentExpansion.Models
         public string winnerTeamName = "";
         public int runnerUpTeamId;
         public string runnerUpTeamName = "";
+        public List<int> winnerPlayerIds = new List<int>();
+        public List<string> winnerPlayerNames = new List<string>();
     }
 
     [Serializable]
@@ -129,6 +135,8 @@ namespace TournamentExpansion.Models
         public int completedMonth;
         public int prizeAwarded;
         public List<string> winningEventNames = new List<string>();
+        public List<int> winningPlayerIds = new List<int>();
+        public List<string> winningPlayerNames = new List<string>();
     }
 
     [Serializable]
@@ -196,6 +204,7 @@ namespace TournamentExpansion.Models
         public string annualSchedule = "both"; // "both", "springOnly", "fallOnly"
         public SeasonLocationPin springLocation = new SeasonLocationPin();
         public SeasonLocationPin fallLocation = new SeasonLocationPin();
+        public List<string> customHostPool = new List<string>();
 
         public TournamentLocationRule Clone()
         {
@@ -204,7 +213,8 @@ namespace TournamentExpansion.Models
                 template = template,
                 annualSchedule = string.IsNullOrEmpty(annualSchedule) ? "both" : annualSchedule,
                 springLocation = springLocation != null ? springLocation.Clone() : new SeasonLocationPin(),
-                fallLocation = fallLocation != null ? fallLocation.Clone() : new SeasonLocationPin()
+                fallLocation = fallLocation != null ? fallLocation.Clone() : new SeasonLocationPin(),
+                customHostPool = customHostPool != null ? new List<string>(customHostPool) : new List<string>()
             };
         }
     }
@@ -222,6 +232,8 @@ namespace TournamentExpansion.Models
         public string onlineCityLabel = ""; // Used when tournament has no LAN city (empty trims cleanly)
         public int editionStart = 1;
         public List<string> namePool = new List<string>(); // Optional rotating base names per edition
+        public string springLogo = "";      // Optional dynamic logo override for Spring editions
+        public string fallLogo = "";        // Optional dynamic logo override for Fall editions
 
         public TournamentNamingRule Clone()
         {
@@ -236,7 +248,9 @@ namespace TournamentExpansion.Models
                 fallLabel = fallLabel,
                 onlineCityLabel = onlineCityLabel,
                 editionStart = editionStart,
-                namePool = namePool != null ? new List<string>(namePool) : new List<string>()
+                namePool = namePool != null ? new List<string>(namePool) : new List<string>(),
+                springLogo = springLogo ?? "",
+                fallLogo = fallLogo ?? ""
             };
         }
     }
@@ -355,22 +369,60 @@ namespace TournamentExpansion.Models
     }
 
     [Serializable]
+    public class MajorOrganizerRule
+    {
+        public string name = "";
+        public string pattern = "";
+        public string logo = "";            // "" or "auto" = auto-match DB logos, "default" = keep template logo, or exact texture name
+        public string igsTier = "default";  // "default" = inherit template, "none", "eligible", "championship"
+        public int weight = 10;
+        public List<int> preferredNationIds = new List<int>();
+        public List<int> allowedRegions = new List<int>(); // empty = global; 0=EU, 1=AM, 2=Asia/MENA
+        public bool enabled = true;
+
+        public MajorOrganizerRule Clone()
+        {
+            return new MajorOrganizerRule
+            {
+                name = name ?? "",
+                pattern = pattern ?? "",
+                logo = logo ?? "",
+                igsTier = string.IsNullOrEmpty(igsTier) ? "default" : igsTier,
+                weight = weight,
+                preferredNationIds = preferredNationIds != null ? new List<int>(preferredNationIds) : new List<int>(),
+                allowedRegions = allowedRegions != null ? new List<int>(allowedRegions) : new List<int>(),
+                enabled = enabled
+            };
+        }
+    }
+
+    [Serializable]
     public class MajorOverrideConfig
     {
         public int template = 9;
         public bool allowCustomStageCount = true;
         public List<int> stickerStageIndices = new List<int>();
         public int playoffStageIndex;
+        public List<MajorOrganizerRule> organizerRules = new List<MajorOrganizerRule>();
 
         public MajorOverrideConfig Clone()
         {
-            return new MajorOverrideConfig
+            var copy = new MajorOverrideConfig
             {
                 template = template,
                 allowCustomStageCount = allowCustomStageCount,
                 stickerStageIndices = stickerStageIndices != null ? new List<int>(stickerStageIndices) : new List<int>(),
-                playoffStageIndex = playoffStageIndex
+                playoffStageIndex = playoffStageIndex,
+                organizerRules = new List<MajorOrganizerRule>()
             };
+            if (organizerRules != null)
+            {
+                foreach (var r in organizerRules)
+                {
+                    if (r != null) copy.organizerRules.Add(r.Clone());
+                }
+            }
+            return copy;
         }
     }
 
@@ -417,7 +469,12 @@ namespace TournamentExpansion.Models
         public IgsSaveState igsState = new IgsSaveState();
         public Dictionary<int, string> tournamentCityOverrides = new Dictionary<int, string>();
         public Dictionary<int, string> baseTemplateNames = new Dictionary<int, string>();
+        public Dictionary<int, string> baseTemplateLogos = new Dictionary<int, string>();
+        public Dictionary<int, string> tournamentOrganizerById = new Dictionary<int, string>();
+        public Dictionary<int, string> tournamentIgsTierOverrides = new Dictionary<int, string>();
         public Dictionary<int, int> editionCounters = new Dictionary<int, int>();
         public List<int> formattedTournamentIds = new List<int>();
+        public Dictionary<int, List<string>> recentHostCitiesByTemplate = new Dictionary<int, List<string>>();
+        public string lastMajorOrganizer = "";
     }
 }

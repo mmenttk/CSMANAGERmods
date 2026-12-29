@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>ShotgunArsenal</AssemblyName>
+    <RootNamespace>ShotgunArsenal</RootNamespace>
+    <Version>0.2.1</Version>
+  </PropertyGroup>
+
+  <Import Project="..\CSManagerPlugin.props" />
+
+  <ItemGroup>
+    <Reference Include="UnityEngine.AudioModule">
+      <HintPath>$(CSManagerDir)\CS Manager_Data\Managed\UnityEngine.AudioModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <None Include="assets\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <Target Name="DeployShotgunAssets" AfterTargets="DeployPlugin" Condition="Exists('$(CSManagerDir)\BepInEx\core\BepInEx.dll') And '$(SkipDeploy)' != 'true'">
+    <ItemGroup>
+      <ShotgunAssetFiles Include="$(ProjectDir)assets\**\*" />
+    </ItemGroup>
+    <MakeDir Directories="$(PluginDeployDir)\assets" />
+    <Copy SourceFiles="@(ShotgunAssetFiles)" DestinationFiles="@(ShotgunAssetFiles->'$(PluginDeployDir)\assets\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Message Text="Deployed ShotgunArsenal assets to $(PluginDeployDir)\assets" Importance="high" />
+  </Target>
+
+</Project>

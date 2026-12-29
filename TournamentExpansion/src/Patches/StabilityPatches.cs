@@ -250,6 +250,18 @@ namespace TournamentExpansion.Patches
         [HarmonyPostfix]
         public static void DashboardManager_Start_RepairAndGuardSponsors_Postfix(DashboardManager __instance)
         {
+            if (Plugin.EnableMod == null || Plugin.EnableMod.Value)
+            {
+                try
+                {
+                    RepairOrphanedNextStagePrizesInActiveSave();
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Log?.LogError($"[StageRepair] Error repairing orphaned nextStage prizes: {ex}");
+                }
+            }
+
             if (!ExtensionRegistry.ShouldGuardSponsors())
             {
                 return;
@@ -322,6 +334,175 @@ namespace TournamentExpansion.Patches
             {
                 evt.StopImmediatePropagation();
                 evt.StopPropagation();
+            }
+        }
+
+        private static int ClearOrphanedNextStagePrizes(TournamentStage stage)
+        {
+            if (stage?.prizes == null || stage.prizes.Count == 0)
+            {
+                return 0;
+            }
+
+            Tournament parent = null;
+            try { parent = stage.GetParentTournament(); } catch { }
+            List<TournamentStage> allStages = null;
+            try { allStages = parent?.GetAllStages(); } catch { }
+
+            bool hasNextStage = allStages != null && allStages.Any(x =>
+                x != null && x.stage == stage.stage + 1 && x.IsRegionEligible(stage.regionEligibility));
+            if (hasNextStage)
+            {
+                return 0;
+            }
+
+            int cleared = 0;
+            foreach (var prize in stage.prizes)
+            {
+                if (prize != null && prize.progressType == TournamentPrize.ProgressType.nextStage)
+                {
+                    prize.progressType = TournamentPrize.ProgressType.none;
+                    cleared++;
+                }
+            }
+
+            return cleared;
+        }
+
+        private static void RepairOrphanedNextStagePrizesInActiveSave()
+        {
+            var stages = DataHandler.tournamentStages?.tournamentStages;
+            if (stages == null || stages.Count == 0)
+            {
+                return;
+            }
+
+            int totalCleared = 0;
+            int touchedStages = 0;
+            foreach (var stage in stages)
+            {
+                if (stage == null) continue;
+                int c = ClearOrphanedNextStagePrizes(stage);
+                if (c > 0)
+                {
+                    totalCleared += c;
+                    touchedStages++;
+                }
+            }
+
+            if (totalCleared > 0)
+            {
+                Plugin.Log?.LogInfo($"[StageRepair] Cleared {totalCleared} orphaned nextStage prize(s) on {touchedStages} final stage(s).");
+            }
+        }
+
+        [HarmonyPatch(typeof(DashboardManager), "ShowTournamentPage")]
+        [HarmonyPrefix]
+        public static void ShowTournamentPage_OrphanNextStageGuard_Prefix(int tournamentStageId)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return;
+            }
+
+            try
+            {
+                var stage = DataHandler.FindTournamentStageById(tournamentStageId);
+                if (stage == null) return;
+                int cleared = ClearOrphanedNextStagePrizes(stage);
+                if (cleared > 0)
+                {
+                    Plugin.Log?.LogInfo($"[StageRepair] Cleared {cleared} orphaned nextStage prize(s) on stage {tournamentStageId} before rendering ShowTournamentPage.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogWarning($"[StageRepair] ShowTournamentPage prefix guard failed: {ex.Message}");
+            }
+        }
+
+        [HarmonyPatch(typeof(DashboardManager), "ShowTournamentPage")]
+        [HarmonyPostfix]
+        public static void ShowTournamentPage_ExternalQualifierLabels_Postfix(DashboardManager __instance, int tournamentStageId)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return;
+            }
+
+            try
+            {
+                var srcStage = DataHandler.FindTournamentStageById(tournamentStageId);
+                if (srcStage == null) return;
+
+                var matchingRules = ExtensionRegistry.GetActiveQualifierLinks()
+                    .Where(r => r != null && r.MatchesSource(srcStage.parentTemplate, srcStage.stage, (int)srcStage.regionEligibility))
+                    .OrderBy(r => r.priority)
+                    .ToList();
+                if (matchingRules.Count == 0) return;
+
+                var uiRoot = Traverse.Create(__instance).Field("uiTournamentPageRoot").GetValue<VisualElement>();
+                if (uiRoot == null) return;
+
+                List<VisualElement> rows = uiRoot.Query<VisualElement>(null, "tournament-page-prize-row").ToList();
+                if (rows.Count == 0) return;
+
+                var allStages = DataHandler.tournamentStages?.tournamentStages;
+                if (allStages == null) return;
+
+                long srcStartKey = srcStage.startDatetime != null
+                    ? srcStage.startDatetime.year * 10000L + srcStage.startDatetime.month * 100L + srcStage.startDatetime.day
+                    : 0L;
+
+                foreach (var rule in matchingRules)
+                {
+                    var targetCandidates = allStages
+                        .Where(s => s != null && rule.MatchesTarget(s.parentTemplate, s.stage, (int)s.regionEligibility))
+                        .OrderBy(s =>
+                        {
+                            var d = s.startDatetime;
+                            return d != null ? d.year * 10000L + d.month * 100L + d.day : long.MaxValue;
+                        })
+                        .ThenBy(s => s.id)
+                        .ToList();
+
+                    if (targetCandidates.Count == 0) continue;
+
+                    var targetStage = targetCandidates.FirstOrDefault(s =>
+                        s.startDatetime != null &&
+                        (s.startDatetime.year * 10000L + s.startDatetime.month * 100L + s.startDatetime.day) >= srcStartKey)
+                        ?? targetCandidates[0];
+
+                    var targetTourn = targetStage.GetParentTournament();
+                    if (targetTourn == null) continue;
+
+                    string labelText = targetTourn.GetNumberOfStages() > 1
+                        ? $"{targetTourn.name} — {targetStage.GetName()}"
+                        : (targetTourn.name ?? targetStage.GetName());
+
+                    for (int pos = rule.minPosition; pos <= rule.maxPosition; pos++)
+                    {
+                        int rowIdx = pos - 1;
+                        if (rowIdx < 0 || rowIdx >= rows.Count) continue;
+
+                        var advLabel = rows[rowIdx]?.Q<Label>("TournamentPrizeAdvance");
+                        if (advLabel == null) continue;
+
+                        bool isHiddenOrEmpty = advLabel.ClassListContains("hidden") || string.IsNullOrWhiteSpace(advLabel.text);
+                        if (!isHiddenOrEmpty) continue;
+
+                        advLabel.text = labelText;
+                        advLabel.userData = targetStage.id;
+                        advLabel.tooltip = "!tournamentStagePopup";
+                        UIFunctions.RemoveColorClasses(advLabel);
+                        advLabel.AddToClassList("color-white");
+                        advLabel.RemoveFromClassList("hidden");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogWarning($"[StageRepair] ShowTournamentPage qualifier label postfix failed: {ex.Message}");
             }
         }
 
@@ -550,7 +731,9 @@ namespace TournamentExpansion.Patches
             {
                 return;
             }
-            if (__result.team1Id > 0 && __result.team2Id > 0)
+            if (__result.team1Id > 0 && __result.team2Id > 0 &&
+                DataHandler.FindTeamById(__result.team1Id) != null &&
+                DataHandler.FindTeamById(__result.team2Id) != null)
             {
                 return;
             }
@@ -560,7 +743,9 @@ namespace TournamentExpansion.Patches
                 x.ContainsTeam(__instance.id) &&
                 !x.IsFinished() &&
                 x.team1Id > 0 &&
-                x.team2Id > 0);
+                x.team2Id > 0 &&
+                DataHandler.FindTeamById(x.team1Id) != null &&
+                DataHandler.FindTeamById(x.team2Id) != null);
 
             if (readyMatches != null && readyMatches.Count > 1)
             {
@@ -587,6 +772,72 @@ namespace TournamentExpansion.Patches
             }
 
             Plugin.LogVerbose($"[GetNextMatchGuard] Filtered TBD-opponent bye match for team {__instance.id}; next ready match id={__result?.id ?? 0}.");
+        }
+
+        [ThreadStatic]
+        private static bool _inShowCalendar;
+
+        [HarmonyPatch(typeof(DashboardManager), "ShowCalendar")]
+        [HarmonyPrefix]
+        public static void ShowCalendar_EnterGuard_Prefix()
+        {
+            _inShowCalendar = true;
+        }
+
+        [HarmonyPatch(typeof(DashboardManager), "ShowCalendar")]
+        [HarmonyFinalizer]
+        public static void ShowCalendar_ExitGuard_Finalizer()
+        {
+            _inShowCalendar = false;
+        }
+
+        /// <summary>
+        /// Prevents NullReferenceException in DashboardManager.ShowCalendar when the user's team
+        /// holds a Round-1 bye slot (team1Id == 0 or team2Id == 0, opponent TBD). Vanilla then
+        /// cleanly falls through to its built-in "vs TBD" calendar renderer.
+        /// </summary>
+        [HarmonyPatch(typeof(DataHandler), nameof(DataHandler.FindMatchesByTeamAndDate))]
+        [HarmonyPostfix]
+        public static void FindMatchesByTeamAndDate_CalendarByeGuard_Postfix(ref List<Match> __result)
+        {
+            if (!_inShowCalendar || __result == null || __result.Count == 0)
+            {
+                return;
+            }
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return;
+            }
+
+            __result.RemoveAll(m =>
+                m == null ||
+                m.team1Id <= 0 ||
+                m.team2Id <= 0 ||
+                DataHandler.FindTeamById(m.team1Id) == null ||
+                DataHandler.FindTeamById(m.team2Id) == null);
+        }
+
+        /// <summary>
+        /// Prevents DashboardManager.SimulateMatch -> MakeAiPick from freezing the entire game
+        /// with a NullReferenceException if an unpopulated TBD match (team1Id == 0 or team2Id == 0)
+        /// reaches simulation (e.g. a save copied without its .tmod.json sidecar).
+        /// </summary>
+        [HarmonyPatch(typeof(DashboardManager), nameof(DashboardManager.SimulateMatch))]
+        [HarmonyPrefix]
+        public static bool SimulateMatch_ZeroTeamGuard_Prefix(Match match)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (match != null && (match.team1Id <= 0 || match.team2Id <= 0))
+            {
+                Plugin.Log?.LogWarning(
+                    $"[Stability] Skipping SimulateMatch on match #{match.id} (stage #{match.tournamentId}, r={match.round}) " +
+                    $"because a team slot is empty ({match.team1Id} vs {match.team2Id}).");
+                return false;
+            }
+            return true;
         }
     }
 }

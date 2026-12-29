@@ -106,6 +106,12 @@ namespace TournamentExpansion.Patches
 
                 InjectDoubleElimFormatOption(__instance, trav, uiOverlayRoot, uiTournamentRoot);
                 DatabaseEditorExpansionTabPatches.InjectExpansionSubMenuAndView(__instance, uiTopBarRoot, uiTournamentRoot);
+
+                // Ensure vanilla sticker money TextFields never cap digit length
+                var lowTf = uiTournamentRoot.Q<TextField>("DataEditorTournamentStickerMoneyLow");
+                var highTf = uiTournamentRoot.Q<TextField>("DataEditorTournamentStickerMoneyHigh");
+                if (lowTf != null) lowTf.maxLength = -1;
+                if (highTf != null) highTf.maxLength = -1;
             }
             catch (Exception ex)
             {

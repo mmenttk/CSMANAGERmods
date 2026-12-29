@@ -3,15 +3,133 @@ using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
 using TournamentExpansion.Core;
+using TournamentExpansion.Models;
 
 namespace TournamentExpansion.Patches
 {
     [HarmonyPatch]
     public static class LocationSchedulePatches
     {
+        [ThreadStatic]
+        private static string _pendingPickedCityName;
+
+        [ThreadStatic]
+        private static int _pendingPickedTemplate;
+
+        private static List<HostCityEntry> ResolveCustomPool(TournamentLocationRule rule)
+        {
+            Func<string, (int nationId, int region)> resolver = name =>
+            {
+                if (DataHandler.nations?.nations == null) return (0, -1);
+                var n = DataHandler.nations.nations.FirstOrDefault(x =>
+                    x != null && string.Equals(x.GetName(), name, StringComparison.OrdinalIgnoreCase));
+                return n != null ? (n.id, (int)n.region) : (0, -1);
+            };
+
+            if (rule?.customHostPool != null && rule.customHostPool.Count > 0)
+            {
+                var perTpl = MajorAndHostPoolLogic.ParseHostCityPool(rule.customHostPool, resolver);
+                if (perTpl.Count > 0) return perTpl;
+            }
+
+            string globalCsv = Plugin.CustomHostCityPool?.Value;
+            if (!string.IsNullOrWhiteSpace(globalCsv))
+            {
+                return MajorAndHostPoolLogic.ParseHostCityPoolCsv(globalCsv, resolver);
+            }
+
+            return new List<HostCityEntry>();
+        }
+
+        private static HashSet<int> ResolveExcludedNations()
+        {
+            return MajorAndHostPoolLogic.ParseExcludedNationIds(Plugin.ExcludedHostNationIds?.Value);
+        }
+
+        private static int? ResolveRestrictRegion(Tournament tournament, List<TournamentStage> stages)
+        {
+            if (tournament == null || tournament.dynamicLocation != Tournament.DynamicLocation.insideRegion)
+            {
+                return null;
+            }
+            var locStage = stages?
+                .Where(s => s != null && s.location > 0)
+                .OrderByDescending(s => s.stage)
+                .FirstOrDefault();
+            if (locStage != null)
+            {
+                var nat = DataHandler.FindNationById(locStage.location);
+                if (nat != null) return (int)nat.region;
+            }
+            try
+            {
+                var existingStages = tournament.GetAllStages();
+                var st = existingStages?.Where(s => s != null && s.location > 0).OrderByDescending(s => s.stage).FirstOrDefault();
+                if (st != null)
+                {
+                    var nat = DataHandler.FindNationById(st.location);
+                    if (nat != null) return (int)nat.region;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static bool IsMajorOrArenaTier(Tournament tournament)
+        {
+            if (tournament == null) return false;
+            return tournament.HasStickerMoney()
+                || tournament.template == ExtensionRegistry.GetMajorOverrides().template
+                || tournament.reputation >= 18;
+        }
+
+        /// <summary>
+        /// Replaces vanilla's random world nation roll (which can spawn events in Russia/Belarus/etc.)
+        /// with the curated realistic CS host pool and excluded-nation filter.
+        /// </summary>
+        [HarmonyPatch(typeof(Tournament), nameof(Tournament.GetLocationForNextTournament))]
+        [HarmonyPrefix]
+        public static bool GetLocationForNextTournament_RealisticPool_Prefix(Tournament __instance, ref int __result)
+        {
+            if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
+            {
+                return true;
+            }
+            if (__instance == null || __instance.dynamicLocation == Tournament.DynamicLocation.none)
+            {
+                return true;
+            }
+
+            var rule = ExtensionRegistry.GetLocationRule(__instance.template);
+            var customPool = ResolveCustomPool(rule);
+            bool poolEnabled = Plugin.EnableRealisticHostPool == null || Plugin.EnableRealisticHostPool.Value;
+            if (customPool.Count == 0 && !poolEnabled)
+            {
+                return true;
+            }
+
+            var excluded = ResolveExcludedNations();
+            int? restrictRegion = ResolveRestrictRegion(__instance, null);
+            List<string> recent = null;
+            ExtensionRegistry.State?.recentHostCitiesByTemplate?.TryGetValue(__instance.template, out recent);
+
+            var picked = MajorAndHostPoolLogic.PickHostCity(
+                IsMajorOrArenaTier(__instance),
+                restrictRegion,
+                customPool,
+                excluded,
+                recent,
+                UnityEngine.Random.value,
+                UnityEngine.Random.value);
+
+            __result = picked.NationId;
+            return false;
+        }
+
         /// <summary>
         /// Before dates finalize, apply any Spring/Fall fixed nation + city pin from TournamentLocationRule
-        /// to every non-online stage of this tournament instance.
+        /// to every non-online stage of this tournament instance, or pick a curated realistic host city
+        /// for dynamic tournaments.
         /// </summary>
         [HarmonyPatch(typeof(Tournament), nameof(Tournament.GenerateAndSetDates))]
         [HarmonyPrefix]
@@ -20,6 +138,9 @@ namespace TournamentExpansion.Patches
             bool spring,
             List<TournamentStage> tournamentStages)
         {
+            _pendingPickedCityName = null;
+            _pendingPickedTemplate = 0;
+
             if (Plugin.EnableMod != null && !Plugin.EnableMod.Value)
             {
                 return;
@@ -31,28 +152,93 @@ namespace TournamentExpansion.Patches
 
             var rule = ExtensionRegistry.GetLocationRule(__instance.template);
             var pin = TournamentHarnessLogic.ResolveSeasonPin(rule, spring);
-            if (pin == null)
+            if (pin != null)
+            {
+                if (pin.nationId > 0)
+                {
+                    var nation = DataHandler.FindNationById(pin.nationId);
+                    int clampedCity = nation != null
+                        ? Math.Clamp(pin.cityIndex, 0, Math.Max(0, nation.maxIndexOfCities))
+                        : Math.Max(0, pin.cityIndex);
+
+                    foreach (var st in tournamentStages)
+                    {
+                        if (st != null && st.venue != TournamentStage.Venue.online)
+                        {
+                            st.location = pin.nationId;
+                            st.cityIndex = clampedCity;
+                        }
+                    }
+                    Plugin.LogVerbose($"[LocationPin] Applied nation={pin.nationId} cityIdx={clampedCity} ({(spring ? "Spring" : "Fall")}) to '{__instance.name}' (tpl={__instance.template}).");
+                }
+                return;
+            }
+
+            // Dynamic tournament: pick a realistic CS host city from custom pool or curated default pool
+            if (__instance.dynamicLocation == Tournament.DynamicLocation.none)
+            {
+                return;
+            }
+            bool hasNonOnline = tournamentStages.Any(st => st != null && st.venue != TournamentStage.Venue.online);
+            if (!hasNonOnline)
             {
                 return;
             }
 
-            if (pin.nationId > 0)
+            var customPool = ResolveCustomPool(rule);
+            bool poolEnabled = Plugin.EnableRealisticHostPool == null || Plugin.EnableRealisticHostPool.Value;
+            if (customPool.Count == 0 && !poolEnabled)
             {
-                var nation = DataHandler.FindNationById(pin.nationId);
-                int clampedCity = nation != null
-                    ? Math.Clamp(pin.cityIndex, 0, Math.Max(0, nation.maxIndexOfCities))
-                    : Math.Max(0, pin.cityIndex);
-
-                foreach (var st in tournamentStages)
-                {
-                    if (st != null && st.venue != TournamentStage.Venue.online)
-                    {
-                        st.location = pin.nationId;
-                        st.cityIndex = clampedCity;
-                    }
-                }
-                Plugin.LogVerbose($"[LocationPin] Applied nation={pin.nationId} cityIdx={clampedCity} ({(spring ? "Spring" : "Fall")}) to '{__instance.name}' (tpl={__instance.template}).");
+                return;
             }
+
+            var excluded = ResolveExcludedNations();
+            int? restrictRegion = ResolveRestrictRegion(__instance, tournamentStages);
+
+            List<string> recent = null;
+            if (ExtensionRegistry.State != null)
+            {
+                ExtensionRegistry.State.recentHostCitiesByTemplate ??= new Dictionary<int, List<string>>();
+                ExtensionRegistry.State.recentHostCitiesByTemplate.TryGetValue(__instance.template, out recent);
+            }
+
+            var picked = MajorAndHostPoolLogic.PickHostCity(
+                IsMajorOrArenaTier(__instance),
+                restrictRegion,
+                customPool,
+                excluded,
+                recent,
+                UnityEngine.Random.value,
+                UnityEngine.Random.value);
+
+            foreach (var st in tournamentStages)
+            {
+                if (st != null && st.venue != TournamentStage.Venue.online)
+                {
+                    st.location = picked.NationId;
+                    st.cityIndex = 0;
+                }
+            }
+
+            _pendingPickedCityName = picked.CityName;
+            _pendingPickedTemplate = __instance.template;
+
+            if (ExtensionRegistry.State != null)
+            {
+                ExtensionRegistry.State.recentHostCitiesByTemplate ??= new Dictionary<int, List<string>>();
+                if (!ExtensionRegistry.State.recentHostCitiesByTemplate.TryGetValue(__instance.template, out var list) || list == null)
+                {
+                    list = new List<string>();
+                    ExtensionRegistry.State.recentHostCitiesByTemplate[__instance.template] = list;
+                }
+                list.Add(picked.CityName);
+                while (list.Count > 4)
+                {
+                    list.RemoveAt(0);
+                }
+            }
+
+            Plugin.LogVerbose($"[HostPool] Assigned '{picked.CityName}' (nation={picked.NationId}) to '{__instance.name}' (tpl={__instance.template}).");
         }
 
         /// <summary>
@@ -78,7 +264,7 @@ namespace TournamentExpansion.Patches
                 return;
             }
 
-            // 1. Store custom city override (e.g. "Katowice" / "Cologne")
+            // 1. Store custom city override (fixed pin wins; otherwise dynamic realistic host city)
             var rule = ExtensionRegistry.GetLocationRule(__instance.template);
             var pin = TournamentHarnessLogic.ResolveSeasonPin(rule, spring);
             if (pin != null && !string.IsNullOrWhiteSpace(pin.customCityName) && __instance.id > 0)
@@ -86,6 +272,15 @@ namespace TournamentExpansion.Patches
                 ExtensionRegistry.State.tournamentCityOverrides ??= new Dictionary<int, string>();
                 ExtensionRegistry.State.tournamentCityOverrides[__instance.id] = pin.customCityName.Trim();
             }
+            else if (_pendingPickedTemplate == __instance.template
+                && !string.IsNullOrWhiteSpace(_pendingPickedCityName)
+                && __instance.id > 0)
+            {
+                ExtensionRegistry.State.tournamentCityOverrides ??= new Dictionary<int, string>();
+                ExtensionRegistry.State.tournamentCityOverrides[__instance.id] = _pendingPickedCityName;
+            }
+            _pendingPickedCityName = null;
+            _pendingPickedTemplate = 0;
 
             // 2. Schedule stages 5..maxStage (vanilla stops at stage == 4)
             int maxStage = tournamentStages.Max(s => s?.stage ?? 0);

@@ -97,7 +97,8 @@ namespace TournamentExpansion.Core
                     DatabaseConfig.locationRules.Count > 0 ||
                     DatabaseConfig.awardRules.Count > 0 ||
                     (DatabaseConfig.igsConfig?.eventRules?.Count ?? 0) > 0 ||
-                    (DatabaseConfig.majorOverrides?.stickerStageIndices?.Count ?? 0) > 0;
+                    (DatabaseConfig.majorOverrides?.stickerStageIndices?.Count ?? 0) > 0 ||
+                    (DatabaseConfig.majorOverrides?.organizerRules?.Count ?? 0) > 0;
 
                 if (!hasContent && !File.Exists(targetPath))
                 {
@@ -145,8 +146,13 @@ namespace TournamentExpansion.Core
                 igsState = new IgsSaveState(),
                 tournamentCityOverrides = new Dictionary<int, string>(),
                 baseTemplateNames = new Dictionary<int, string>(),
+                baseTemplateLogos = new Dictionary<int, string>(),
+                tournamentOrganizerById = new Dictionary<int, string>(),
+                tournamentIgsTierOverrides = new Dictionary<int, string>(),
                 editionCounters = new Dictionary<int, int>(),
                 formattedTournamentIds = new List<int>(),
+                recentHostCitiesByTemplate = new Dictionary<int, List<string>>(),
+                lastMajorOrganizer = "",
                 majorOverrides = DatabaseConfig.majorOverrides != null ? DatabaseConfig.majorOverrides.Clone() : new MajorOverrideConfig(),
                 filledQualifierSlots = new Dictionary<string, List<int>>(),
                 fallbackTriggeredStageIds = new List<int>(),
@@ -241,6 +247,7 @@ namespace TournamentExpansion.Core
                  (DatabaseConfig.locationRules == null || DatabaseConfig.locationRules.Count == 0) &&
                  (DatabaseConfig.awardRules == null || DatabaseConfig.awardRules.Count == 0) &&
                  ((DatabaseConfig.igsConfig?.eventRules?.Count ?? 0) == 0) &&
+                 ((DatabaseConfig.majorOverrides?.organizerRules?.Count ?? 0) == 0) &&
                  (DatabaseConfig.stages == null || DatabaseConfig.stages.Count == 0));
 
             if (needsLoad && !string.IsNullOrEmpty(DataHandler.customDataBaseToUse))
@@ -281,9 +288,21 @@ namespace TournamentExpansion.Core
                     State.awardRules = DatabaseConfig.awardRules.Select(r => r.Clone()).ToList();
                 }
             }
+            if (State != null && DatabaseConfig?.majorOverrides?.organizerRules != null && DatabaseConfig.majorOverrides.organizerRules.Count > 0)
+            {
+                State.majorOverrides ??= new MajorOverrideConfig();
+                State.majorOverrides.organizerRules ??= new List<MajorOrganizerRule>();
+                if (State.majorOverrides.organizerRules.Count == 0)
+                {
+                    State.majorOverrides.organizerRules = DatabaseConfig.majorOverrides.organizerRules.Select(r => r.Clone()).ToList();
+                }
+            }
             if (State != null)
             {
                 State.igsState ??= new IgsSaveState();
+                State.baseTemplateLogos ??= new Dictionary<int, string>();
+                State.tournamentOrganizerById ??= new Dictionary<int, string>();
+                State.tournamentIgsTierOverrides ??= new Dictionary<int, string>();
             }
         }
 
@@ -305,6 +324,60 @@ namespace TournamentExpansion.Core
             var cfg = GetIgsConfig();
             var rule = cfg?.eventRules?.FirstOrDefault(r => r != null && r.template == template);
             return (rule != null && !string.IsNullOrEmpty(rule.igsTier)) ? rule.igsTier : IgsTiers.None;
+        }
+
+        public static string GetIgsEventTierForTournament(Tournament t)
+        {
+            if (t == null)
+            {
+                return IgsTiers.None;
+            }
+
+            string templateTier = GetIgsEventTier(t.template);
+            string perTourney = null;
+            State?.tournamentIgsTierOverrides?.TryGetValue(t.id, out perTourney);
+
+            string orgIgs = null;
+            bool isMajor = t.HasStickerMoney() || t.template == GetMajorOverrides().template;
+            if (isMajor && string.IsNullOrEmpty(perTourney))
+            {
+                string orgName = null;
+                State?.tournamentOrganizerById?.TryGetValue(t.id, out orgName);
+                var customRules = GetMajorOverrides()?.organizerRules;
+                if (!string.IsNullOrEmpty(orgName))
+                {
+                    var matchRule = customRules?.FirstOrDefault(r => r != null && string.Equals(r.name, orgName, StringComparison.OrdinalIgnoreCase));
+                    if (matchRule != null)
+                    {
+                        orgIgs = matchRule.igsTier;
+                    }
+                    else
+                    {
+                        var defSpec = MajorAndHostPoolLogic.DefaultMajorOrganizers
+                            .FirstOrDefault(o => string.Equals(o.Name, orgName, StringComparison.OrdinalIgnoreCase));
+                        orgIgs = defSpec?.IgsTier;
+                    }
+                }
+                else if (!string.IsNullOrEmpty(t.name))
+                {
+                    // Fallback: infer organizer from Major name prefix (e.g. "IEM Cologne Major 2027")
+                    var matchRule = customRules?.FirstOrDefault(r =>
+                        r != null && !string.IsNullOrWhiteSpace(r.name)
+                        && t.name.IndexOf(r.name, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (matchRule != null)
+                    {
+                        orgIgs = matchRule.igsTier;
+                    }
+                    else
+                    {
+                        var defSpec = MajorAndHostPoolLogic.DefaultMajorOrganizers
+                            .FirstOrDefault(o => t.name.IndexOf(o.Name, StringComparison.OrdinalIgnoreCase) >= 0);
+                        orgIgs = defSpec?.IgsTier;
+                    }
+                }
+            }
+
+            return MajorAndHostPoolLogic.ResolveEffectiveIgsTier(perTourney, orgIgs, templateTier);
         }
 
         public static void SetDatabaseIgsEventTier(int template, string tier)
@@ -402,6 +475,7 @@ namespace TournamentExpansion.Core
             }
             existing.springLocation ??= new SeasonLocationPin();
             existing.fallLocation ??= new SeasonLocationPin();
+            existing.customHostPool ??= new List<string>();
             return existing;
         }
 
@@ -622,6 +696,7 @@ namespace TournamentExpansion.Core
             cfg.awardRules ??= new List<TournamentAwardRule>();
             cfg.majorOverrides ??= new MajorOverrideConfig();
             cfg.majorOverrides.stickerStageIndices ??= new List<int>();
+            cfg.majorOverrides.organizerRules ??= new List<MajorOrganizerRule>();
             cfg.settings ??= new ExtensionSettings();
         }
 
@@ -642,10 +717,16 @@ namespace TournamentExpansion.Core
             s.igsState.processedTournamentIds ??= new List<int>();
             s.tournamentCityOverrides ??= new Dictionary<int, string>();
             s.baseTemplateNames ??= new Dictionary<int, string>();
+            s.baseTemplateLogos ??= new Dictionary<int, string>();
+            s.tournamentOrganizerById ??= new Dictionary<int, string>();
+            s.tournamentIgsTierOverrides ??= new Dictionary<int, string>();
             s.editionCounters ??= new Dictionary<int, int>();
             s.formattedTournamentIds ??= new List<int>();
+            s.recentHostCitiesByTemplate ??= new Dictionary<int, List<string>>();
+            s.lastMajorOrganizer ??= "";
             s.majorOverrides ??= new MajorOverrideConfig();
             s.majorOverrides.stickerStageIndices ??= new List<int>();
+            s.majorOverrides.organizerRules ??= new List<MajorOrganizerRule>();
             s.filledQualifierSlots ??= new Dictionary<string, List<int>>();
             s.fallbackTriggeredStageIds ??= new List<int>();
             s.processedQualifierSourceStageIds ??= new List<int>();

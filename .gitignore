@@ -11,6 +11,9 @@ release/
 __pycache__/
 *.pyc
 
-# Local decomp / scratch / runtime sidecars
+# Local decomp / scratch / raw assets / runtime sidecars
 decompiled_src/
 *.tmod.json
+denisostats.txt
+weaponsicon/
+_archive/

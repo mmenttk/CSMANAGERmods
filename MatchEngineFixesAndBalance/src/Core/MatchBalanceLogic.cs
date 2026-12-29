@@ -80,12 +80,17 @@ namespace MatchEngineFixesAndBalance.Core
             bool isEffectivelyAttacking,
             bool applySideBalance,
             float laneDefendDifficulty,
-            bool applyMapBalance)
+            bool applyMapBalance,
+            bool isSniper = false)
         {
             float baseChance = movement / 160f + overview / 160f + decisions / 80f;
             if (applySideBalance)
             {
-                baseChance += isEffectivelyAttacking ? -0.03f : 0.10f;
+                baseChance += isEffectivelyAttacking ? -0.03f : 0.12f;
+                if (isSniper)
+                {
+                    baseChance += 0.16f;
+                }
             }
             if (applyMapBalance && !isEffectivelyAttacking)
             {
@@ -119,7 +124,7 @@ namespace MatchEngineFixesAndBalance.Core
                 return (0f, 0f);
             }
 
-            float defBonus = applySideBalance ? 1.85f : 0f;
+            float defBonus = applySideBalance ? 2.55f : 0f;
             float atkBonus = 0f;
 
             if (applyMapBalance)
@@ -128,13 +133,13 @@ namespace MatchEngineFixesAndBalance.Core
                 if (diffDelta >= 0f)
                 {
                     // Cap extreme CT outlier lanes (e.g. Dust2 B=1) so they don't skew balanced maps heavily CT
-                    float ctDelta = Math.Min(diffDelta, 2.2f);
-                    defBonus += ctDelta * 0.80f;
+                    float ctDelta = Math.Min(diffDelta, 2.6f);
+                    defBonus += ctDelta * 1.05f;
                 }
                 else
                 {
-                    atkBonus += (-diffDelta) * 0.14f;
-                    defBonus = Math.Max(0f, defBonus + diffDelta * 0.14f);
+                    atkBonus += (-diffDelta) * 0.10f;
+                    defBonus = Math.Max(0f, defBonus + diffDelta * 0.10f);
                 }
             }
 
@@ -179,13 +184,13 @@ namespace MatchEngineFixesAndBalance.Core
         }
 
         public static float ComputeQuickSimSniperDistanceScale(bool isQuickSim) =>
-            isQuickSim ? 0.42f : 0.20f;
+            isQuickSim ? 0.22f : 0.20f;
 
         public static float ComputeQuickSimWeaponDistanceScale(bool isQuickSim, bool isSniper, bool isPistolOrSmg)
         {
             if (isSniper)
             {
-                return isQuickSim ? 0.42f : 0.20f;
+                return isQuickSim ? 0.22f : 0.20f;
             }
             if (isQuickSim && isPistolOrSmg)
             {
@@ -194,6 +199,28 @@ namespace MatchEngineFixesAndBalance.Core
             }
             return 1.0f;
         }
+
+        public static float ComputeBaseHitChanceCap(bool isSniper, float weaponAccuracy)
+        {
+            if (!isSniper)
+            {
+                return 0.80f;
+            }
+            return Clamp(0.80f + (weaponAccuracy - 36f) * 0.0045f, 0.80f, 0.90f);
+        }
+
+        public static float ComputeHeadshotRatio(float shootRecoil, bool isSniper)
+        {
+            float t = Clamp01(shootRecoil / 2f);
+            if (isSniper)
+            {
+                return Lerp(0.75f, 0.30f, t) * 0.15f;
+            }
+            return Lerp(0.50f, 0.22f, t);
+        }
+
+        public static float CapFightRound2ShotCooldown(float currentCooldown) =>
+            currentCooldown > 0.35f ? 0.25f : currentCooldown;
 
         public static float ComputeQuickSimRoundExecutionFactor(float rand01) =>
             Lerp(0.83f, 1.17f, Clamp01(rand01));
@@ -240,5 +267,90 @@ namespace MatchEngineFixesAndBalance.Core
             3 => opponentRank == 3,
             _ => false
         };
+
+        public static float Compute2DUtilityLeftTimingScore(float teamSmokesAndMolliesRemaining) =>
+            Clamp01(teamSmokesAndMolliesRemaining / 10f);
+
+        public static float Compute2DOffensiveUtilityThrowScore(
+            float vanillaScore,
+            float timingScore,
+            float utilityTimeBias,
+            float alreadyThrownDivider,
+            int throwersAssigned,
+            bool isPlaybook,
+            bool isOffensiveIntention)
+        {
+            if (isPlaybook || !isOffensiveIntention)
+            {
+                return vanillaScore;
+            }
+            // Preserve friendly-fire / LOS block (-1000f penalty in vanilla) and already-positive throws
+            if (vanillaScore > 0f || vanillaScore < -500f)
+            {
+                return vanillaScore;
+            }
+            if (throwersAssigned > 0 || alreadyThrownDivider > 1.25f)
+            {
+                return vanillaScore;
+            }
+
+            float div = Math.Max(1f, alreadyThrownDivider);
+            return (timingScore - utilityTimeBias + 0.55f) / div - 0.12f;
+        }
+
+        public static bool ShouldTargetSpottedEnemyTile(float overviewPower, float rand01)
+        {
+            float chance = Clamp01(0.50f + 0.35f * Clamp01(overviewPower));
+            if (chance > 0.85f) chance = 0.85f;
+            if (chance < 0.50f) chance = 0.50f;
+            return rand01 <= chance;
+        }
+
+        public static float ComputeIglCallingRating(
+            float primaryLeadership,
+            float primaryOverview,
+            float primaryDecisions,
+            float secondaryLeadership,
+            float secondaryOverview,
+            float secondaryDecisions,
+            bool hasSecondaryIgl)
+        {
+            float primary = Clamp(primaryLeadership, 1f, 20f) * 0.40f
+                + Clamp(primaryOverview, 1f, 20f) * 0.35f
+                + Clamp(primaryDecisions, 1f, 20f) * 0.25f;
+            if (!hasSecondaryIgl)
+            {
+                return primary;
+            }
+            float secondary = Clamp(secondaryLeadership, 1f, 20f) * 0.40f
+                + Clamp(secondaryOverview, 1f, 20f) * 0.35f
+                + Clamp(secondaryDecisions, 1f, 20f) * 0.25f;
+            return primary * 0.78f + secondary * 0.22f;
+        }
+
+        public static float ComputeIglExecutionMultiplier(float iglCallingRating, float teamDecisionPower)
+        {
+            float staticPart = Clamp((iglCallingRating - 10.5f) / 9.5f, -1f, 1f) * 0.042f;
+            float roundCallPart = Clamp((teamDecisionPower - 0.42f) / 0.40f, -1f, 1f) * 0.013f;
+            return Clamp(1f + staticPart + roundCallPart, 0.955f, 1.055f);
+        }
+
+        public static float ComputeEnhancedOverviewPower(float vanillaOverviewPower, float teamDecisionPower)
+        {
+            float decNorm = Clamp(teamDecisionPower * 1.15f, 0f, 1f);
+            return Clamp(Clamp01(vanillaOverviewPower) * 0.60f + decNorm * 0.40f, 0.05f, 1f);
+        }
+
+        public static float ComputeIglFastRotateBonus(float teamDecisionPower) =>
+            Clamp((teamDecisionPower - 0.42f) * 0.45f, -0.12f, 0.18f);
+
+        public static float ComputeIglLossMoodShield(float primaryLeadership)
+        {
+            if (primaryLeadership >= 10.5f)
+            {
+                return Lerp(1.00f, 0.65f, (primaryLeadership - 10.5f) / 9.5f);
+            }
+            return Lerp(1.15f, 1.00f, (primaryLeadership - 1f) / 9.5f);
+        }
     }
 }

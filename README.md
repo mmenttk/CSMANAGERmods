@@ -1,39 +1,51 @@
 # CS Manager Mods Suite (BepInEx 5 + Harmony 2)
 
-A modular suite of **5 independent, drop-in BepInEx 5 plugins** for **CS Manager (`1.12013`, Unity `6000.0.71f1`, Mono x64)** sharing a single root solution ([CSManagerMods.sln](CSManagerMods.sln)) and zero cross-plugin dependencies.
+A modular suite of **16 independent, drop-in BepInEx 5 plugins** for **CS Manager (`1.12013`, Unity `6000.0.71f1`, Mono x64)** sharing a single root solution ([CSManagerMods.sln](CSManagerMods.sln)) and zero cross-plugin dependencies.
 
 ---
 
 ## Included Plugins
 
-| Plugin | GUID / Config File | Purpose |
-|---|---|---|
-| **[TournamentExpansion](TournamentExpansion/)** | `com.csmanager.tournamentexpansion.cfg` | Seeded single-elim & odd-league byes, Full Double Elim & GSL groups (4-team, 8-team Top-2, 8-team IEM Top-3), cross-tournament qualifiers, crash-free Major modding, dynamic edition naming, fixed Spring/Fall locations, Intel Grand Slam (IGS), in-game DB Editor `Expansion` tab & validation harness, and sponsor null-guard. |
-| **[BetterRatingsAndAwards](BetterRatingsAndAwards/)** | `com.csmanager.betterratings.cfg` | Recalibrated HLTV Rating 2.1-style maths (normalized `27`-dmg assists, non-double-counted Impact, `All maps` 13-field aggregation), prestige-tiered MVP/EVP selection with playoff weighting, and balanced HLTV-style Top 20 Players of the Year. Standalone (reads optional `awardRules` / `majorOverrides.template` from `tournament_extensions.json` if present). |
-| **[BetterTransfers](BetterTransfers/)** | `com.csmanager.bettertransfers.cfg` | Fixes vanilla `Team.GetCommonPlayerScore` (`absoluteNumber: true` bug that rewarded below-ideal skill & triggered `+12` bargain exploits), fixes `Team.FillPlayerTransferInterests` sniper/role-score typos, adds `CalmAiVultures` downgrade-signing guard, mid-tournament user-team raid protection, plus optional `ProtectUserStarters` / `FreezeAllAiTransfers`. |
-| **[MatchEngineFixesAndBalance](MatchEngineFixesAndBalance/)** | `com.csmanager.matchenginefixes.cfg` | Confirmed `1.12013` core & Quick Sim bugfixes (Bugs 1–10: multi-man fights, cover roll, round momentum, utility in fights, sniper kills, flash assists, composure floor, skill cap `20`, timeout hijack, 2D LOS hesitation) + **Realistic Match Variance / Anti-Snowball** (dampens mood/cohesion/mapComfort/burnout cliffs, centers `consistency` around `1.0`, optional removal of silent `-10%` IGL nerf, compresses `CheckIfBulletHits` skill multiplier). |
-| **[MR15Mode](MR15Mode/)** | `com.csmanager.mr15mode.cfg` | Brings back classic CS:GO **MR15** (15-round halves, first to 16, MR3 OT at 15–15 with configurable `$10,000` OT cash and optional `$1400` pre-2019 loss bonus) across Quick Sim, 2D Match Engine, economy resets, timelines, and live odds. Toggle **MR15** and **OT start cash (`$10,000` / `$16,000`)** directly in-game under **Settings → Match Engine**. Stats stay clean automatically (per-round calculations divide by `baseMatchRounds.Count`), with mid-save fallback for pre-existing finished MR12 maps. |
+| Plugin | Version | Config File | Default State | Purpose |
+|---|---|---|---|---|
+| **[TournamentExpansion](TournamentExpansion/)** | `0.2.4` | `com.csmanager.tournamentexpansion.cfg` | Active | Seeded single-elim & odd-league byes, Full Double Elim & GSL groups (4-team, 4-team BLAST Top-3, 8-team Top-2, 8-team IEM Top-3), cross-tournament qualifiers, crash-free Major modding, dynamic edition & Major TO naming/logos/host pool, sticker pool unlocker, Intel Grand Slam (IGS) with ESL 3/5 player-core tracking & emails, DB Editor `Expansion` tab + validator, zero-team & sponsor null-guards. |
+| **[BetterRatingsAndAwards](BetterRatingsAndAwards/)** | `0.1.0` | `com.csmanager.betterratings.cfg` | Active | Recalibrated HLTV Rating 2.1, dynamic field/calendar-scaled MVP/EVP selection with playoff weighting & group-stage breakout EVPs, and HLTV-style Top 20 Players of the Year. Standalone (reads optional `awardRules` / `majorOverrides.template` from `tournament_extensions.json` if present). |
+| **[BetterTransfers](BetterTransfers/)** | `0.2.0` | `com.csmanager.bettertransfers.cfg` | Active | Player transfer evaluation fixes (`absoluteNumber` bug, sniper/role-score typos, `CalmAiVultures`, mid-tournament raid protection) + **AI Staff Stability** (fixes staff revolving door, inverted coach job-security curve, worst-first firing, skill-aware hiring, anti-poach guard). |
+| **[MatchEngineFixesAndBalance](MatchEngineFixesAndBalance/)** | `0.2.0` | `com.csmanager.matchenginefixes.cfg` | Active | Core & Quick Sim `1.12013` bugfixes (Bugs 1–13 incl. 2D utility & `MetaStratBuilder`), Quick Sim + per-map side balance, economy death-spiral fix, Realistic Match Variance / Anti-Snowball, and **IGL Tactical Impact** (wires unused `BaseMatchTeam.GetDecisionPower()`, Leadership/Overview/Decisions, CT fast-rotates, and anti-tilt leadership shield). |
+| **[MR15Mode](MR15Mode/)** | `0.1.0` | `com.csmanager.mr15mode.cfg` | Active | Classic CS:GO **MR15** (15-round halves, first to 16, MR3 OT with `$10k/$16k` toggle, optional `$1400` loss bonus) across Quick Sim, 2D Match Engine, economy resets, timelines, and live odds. |
+| **[ModSettingsTab](ModSettingsTab/)** | `0.1.0` | `com.csmanager.modsettingstab.cfg` | Active | Adds an in-game **Settings → Mods** tab to toggle mod features and tune numeric sliders live without editing `.cfg` files. |
+| **[PlayerBiographies](PlayerBiographies/)** | `0.1.0` | `com.csmanager.playerbiographies.cfg` | Active | FM-style autogenerated player biographies (`Roast` / `CleanFm` tones, media tagline badges, deterministic milestones + reroll, optional scouting fog-of-war). |
+| **[ShotgunArsenal](ShotgunArsenal/)** | `0.2.1` | `com.csmanager.shotgunarsenal.cfg` | Active | Adds Nova, XM1014, MAG-7, and Sawed-Off with custom PNG icons, WAV firing sounds (`assets/`), multi-pellet close-range physics, and optional in-game toggle. |
+| **[EsportsHistory](EsportsHistory/)** | `0.2.0` | `com.csmanager.esportshistory.cfg` | Active | Hall of Fame, all-time leaderboards, Era & Dynasty detector, Head-to-Head match prep panel, retired player archival, and **Retired Players → Staff** conversion. |
+| **[ProRegenNames](ProRegenNames/)** | `0.1.0` | `com.csmanager.proregennames.cfg` | Active | Replaces random alphanumeric regen handles with curated regional pro-style handles + optional `custom_regen_names.txt`. |
+| **[PlayerTraits](PlayerTraits/)** | `0.1.0` | `com.csmanager.playertraits.cfg` | Active | Dynamic performance-driven traits (LAN/Online, Pistol/Eco, Clutch Minister, Co-IGL, Tilt-Proof, stage-trait auto-cure on Big Event/Major win) with profile badges. |
+| **[GodModeObserver](GodModeObserver/)** | `0.1.0` | `com.csmanager.godmodeobserver.cfg` | Active | Unemployed/observer turbo sim bar, pause triggers (Major/Big Event finals, followed team, Top 20), GOTV 2D match spectating, and optional God Vision. |
+| **[SmartEventScheduler](SmartEventScheduler/)** | `0.1.0` | `com.csmanager.smarteventscheduler.cfg` | Loaded, feature toggle **OFF** in Settings → Mods | Burnout- and congestion-aware AI event skipping (never skips Majors/rep-15+ or underfills brackets). |
+| **[PlayerRetraining](PlayerRetraining/)** | `0.1.0` | `com.csmanager.playerretraining.cfg` | Loaded, feature toggle **OFF** in Settings → Mods | Train players into new positions/roles with age/IQ-scaled speed and burnout tradeoff. |
+| **[DynamicRivalries](DynamicRivalries/)** | `0.1.0` | `com.csmanager.dynamicrivalries.cfg` | Loaded, feature toggle **OFF** in Settings → Mods | Tracks team rivalry heat from playoffs/Majors/finals/poaching with Match Prep derby banners and capped stakes boost. |
+| **[EconomyRebalancer](EconomyRebalancer/)** | `0.2.0` | `com.csmanager.economyrebalancer.cfg` | Loaded, feature toggle **OFF** in Settings → Mods | Rebalances high-tier facility upkeep (Branding/Academy/Practice) and realistic player/staff salary curves. |
 
 ---
 
 ## Installation (For Players)
 
 1. Install **BepInEx 5.4.x (`win_x64`)** from [BepInEx Releases](https://github.com/BepInEx/BepInEx/releases) into your `CS Manager` game folder (next to `CS Manager.exe`).
-2. Download `CSManagerMods-v0.1.0-All.zip` (or any individual mod zip) from the **Releases** page.
-3. Extract the zip and **double-click `Install.bat`** — it auto-detects your Steam `CS Manager` folder and lets you install all mods, pick individual mods, or uninstall cleanly. *(Manual option: drag the `BepInEx` folder straight into your `CS Manager` folder.)*
+2. Download `CSManagerMods-v0.2.0-All.zip` (or any individual mod zip) from the **Releases** page.
+3. Extract the zip and **double-click `Install.bat`** — it auto-detects your Steam `CS Manager` folder, discovers every bundled plugin (including `assets/` for mods like `ShotgunArsenal`), and lets you install all mods, pick individual mods, or uninstall cleanly. *(Manual option: drag the `BepInEx` folder straight into your `CS Manager` folder.)*
+4. Launch the game and optionally tweak toggles under **Settings → Mods** (`ModSettingsTab`).
 
 ---
 
 ## Build, Release Packaging & Unit Tests
 
 ```powershell
-# Build & auto-deploy all 5 DLLs to BepInEx/plugins/<PluginName>/
+# Build & auto-deploy all 16 DLLs (+ ShotgunArsenal assets) to BepInEx/plugins/<PluginName>/
 dotnet build CSManagerMods.sln -c Release
 
-# Package ready-to-upload release folder (All-in-One + 5 individual zips with Install.bat)
-powershell -ExecutionPolicy Bypass -File .\package-release.ps1 -Version 0.1.0
+# Package ready-to-upload release folder (All-in-One v0.2.0 + 16 individual versioned zips with Install.bat)
+powershell -ExecutionPolicy Bypass -File .\package-release.ps1 -Version 0.2.0
 
-# Run pure-logic unit tests across all 5 plugins (no Unity runtime needed)
+# Run all 140 pure-logic unit tests across all plugins (no Unity runtime needed)
 dotnet run --project TournamentExpansion.Tests\TournamentExpansion.Tests.csproj -c Release --no-restore
 ```
 
@@ -61,26 +73,38 @@ See [tournament_extensions.example.json](tournament_extensions.example.json) for
 
 ## Default Key Toggles
 
-- **`MR15Mode`**:
-  - `Format.RoundsPerHalf = 15` (first to 16)
-  - `Format.OvertimeRoundsPerHalf = 3` (MR3 OT)
-  - `Economy.OvertimeStartMoney = 10000`
-  - `Economy.ClassicLossBonusStart = false` (`$1900` default; `true` = `$1400`)
-- **`MatchEngineFixesAndBalance` (`RealisticMatchVariance`)**:
-  - `EnableAntiSnowballVariance = true`
-  - `RemoveIglSkillNerf = true`
-  - `CompressBulletHitVariance = true`
-- **`BetterTransfers` (`TransferBugfixes` / `AiTransferSanity`)**:
-  - `FixTransferEvaluationBugs = true`
-  - `ProtectUserMidTournament = true`
-  - `CalmAiVultures = true`
-  - `ProtectUserStarters = false`
-  - `FreezeAllAiTransfers = false`
+- **`MatchEngineFixesAndBalance`**:
+  - `RealisticMatchVariance.EnableAntiSnowballVariance = true`
+  - `RealisticMatchVariance.RemoveIglSkillNerf = true`
+  - `RealisticMatchVariance.CompressBulletHitVariance = true`
+  - `RealisticMatchVariance.EnableIglTacticalImpact = true`
+  - `QuickSimBalance.BalanceQuickSimSideAdvantage = true`
+  - `QuickSimBalance.EnableQuickSimMapSideBalance = true`
+  - `EconomyBalance.FixEconomyDeathSpiral = true`
+- **`BetterTransfers`**:
+  - `TransferBugfixes.FixTransferEvaluationBugs = true`
+  - `AiTransferSanity.ProtectUserMidTournament = true`
+  - `AiTransferSanity.CalmAiVultures = true`
+  - `StaffStability.FixStaffRevolvingDoor = true`
 - **`BetterRatingsAndAwards`**:
   - `Ratings.EnableRating21Maths = true`
   - `Awards.EnableWeightedMvpAndTop20 = true`
+  - `Awards.EnableDynamicMvpEvp = true`
 - **`TournamentExpansion`**:
   - `Stability.EnableSponsorNullGuard = true`
   - `Qualifiers.RelaxQualifierOverlapHardStop = true`
   - `DatabaseEditor.EnableDatabaseEditorUnlocks = true`
   - `CompetitiveSystems.EnableIgsSystem = true`
+  - `CompetitiveSystems.IgsTrackByPlayerCore = true`
+- **`MR15Mode`**:
+  - `Format.RoundsPerHalf = 15` (first to 16)
+  - `Format.OvertimeRoundsPerHalf = 3` (MR3 OT)
+  - `Economy.OvertimeStartMoney = 10000`
+  - `Economy.ClassicLossBonusStart = false` (`$1900` default; `true` = `$1400`)
+- **`EsportsHistory`**:
+  - `RetiredToStaff.EnableRetiredPlayersToStaff = true`
+- **`Opt-in Feature Modules (OFF by default)`**:
+  - `SmartEventScheduler.General.EnableSmartAiSkipping = false`
+  - `PlayerRetraining.General.EnablePlayerRetraining = false`
+  - `DynamicRivalries.General.EnableDynamicRivalries = false`
+  - `EconomyRebalancer.General.EnableEconomyRebalancer = false`

@@ -609,21 +609,5 @@ namespace BetterTransfers.Patches
             }
             return ((float)player.personality.desireToAwp - 1f) / 19f * 4f;
         }
-
-        [HarmonyPatch(typeof(Team), nameof(Team.FillStaffTransferInterests))]
-        [HarmonyPrefix]
-        public static bool FillStaffTransferInterests_Prefix(bool includePlayer)
-        {
-            if (!IsModActive)
-            {
-                return true;
-            }
-            if (Plugin.FreezeAllAiTransfers != null && Plugin.FreezeAllAiTransfers.Value)
-            {
-                // Preserve includePlayer == true so Profile.ApplyForJob still works
-                return includePlayer;
-            }
-            return true;
-        }
     }
 }

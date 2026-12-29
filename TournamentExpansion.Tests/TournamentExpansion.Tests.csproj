@@ -15,15 +15,29 @@
     <Compile Include="..\TournamentExpansion\src\Formats\DoubleElimBuilder.cs" Link="Formats\DoubleElimBuilder.cs" />
     <Compile Include="..\TournamentExpansion\src\Core\QualifierLogic.cs" Link="Core\QualifierLogic.cs" />
     <Compile Include="..\TournamentExpansion\src\Core\TournamentNameFormatter.cs" Link="Core\TournamentNameFormatter.cs" />
+    <Compile Include="..\TournamentExpansion\src\Core\MajorAndHostPoolLogic.cs" Link="Core\MajorAndHostPoolLogic.cs" />
     <Compile Include="..\TournamentExpansion\src\Core\TournamentHarnessLogic.cs" Link="Core\TournamentHarnessLogic.cs" />
     <Compile Include="..\TournamentExpansion\src\Core\IgsLogic.cs" Link="Core\IgsLogic.cs" />
     <Compile Include="..\BetterRatingsAndAwards\src\Core\RatingAndAwardsLogic.cs" Link="BetterRatingsAndAwards\RatingAndAwardsLogic.cs" />
     <Compile Include="..\BetterTransfers\src\Core\AiTransferLogic.cs" Link="BetterTransfers\AiTransferLogic.cs" />
+    <Compile Include="..\BetterTransfers\src\Core\StaffStabilityLogic.cs" Link="BetterTransfers\StaffStabilityLogic.cs" />
     <Compile Include="..\MatchEngineFixesAndBalance\src\Core\MatchBalanceLogic.cs" Link="MatchEngineFixesAndBalance\MatchBalanceLogic.cs" />
+    <Compile Include="..\MatchEngineFixesAndBalance\src\Core\MetaStratBuilder.cs" Link="MatchEngineFixesAndBalance\MetaStratBuilder.cs" />
     <Compile Include="..\MR15Mode\src\Core\MrFormatLogic.cs" Link="MR15Mode\MrFormatLogic.cs" />
     <Compile Include="..\PlayerBiographies\src\Core\BioModels.cs" Link="PlayerBiographies\BioModels.cs" />
     <Compile Include="..\PlayerBiographies\src\Core\BiographyTemplates.cs" Link="PlayerBiographies\BiographyTemplates.cs" />
     <Compile Include="..\PlayerBiographies\src\Core\BiographyGenerator.cs" Link="PlayerBiographies\BiographyGenerator.cs" />
+    <Compile Include="..\ShotgunArsenal\src\Core\ShotgunLogic.cs" Link="ShotgunArsenal\ShotgunLogic.cs" />
+    <Compile Include="..\EsportsHistory\src\Core\HistoryLogic.cs" Link="EsportsHistory\HistoryLogic.cs" />
+    <Compile Include="..\EsportsHistory\src\Core\PlayerToStaffLogic.cs" Link="EsportsHistory\PlayerToStaffLogic.cs" />
+    <Compile Include="..\ProRegenNames\src\Core\RegenNameLogic.cs" Link="ProRegenNames\RegenNameLogic.cs" />
+    <Compile Include="..\PlayerTraits\src\Core\TraitLogic.cs" Link="PlayerTraits\TraitLogic.cs" />
+    <Compile Include="..\ModSettingsTab\src\Core\ModSettingsLogic.cs" Link="ModSettingsTab\ModSettingsLogic.cs" />
+    <Compile Include="..\SmartEventScheduler\src\Core\SmartSchedulerLogic.cs" Link="SmartEventScheduler\SmartSchedulerLogic.cs" />
+    <Compile Include="..\PlayerRetraining\src\Core\RetrainingLogic.cs" Link="PlayerRetraining\RetrainingLogic.cs" />
+    <Compile Include="..\DynamicRivalries\src\Core\RivalryLogic.cs" Link="DynamicRivalries\RivalryLogic.cs" />
+    <Compile Include="..\EconomyRebalancer\src\Core\EconomyLogic.cs" Link="EconomyRebalancer\EconomyLogic.cs" />
+    <Compile Include="..\GodModeObserver\src\Core\ObserverLogic.cs" Link="GodModeObserver\ObserverLogic.cs" />
   </ItemGroup>
 
 </Project>

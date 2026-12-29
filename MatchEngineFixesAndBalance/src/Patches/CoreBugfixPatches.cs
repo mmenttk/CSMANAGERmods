@@ -24,6 +24,12 @@ namespace MatchEngineFixesAndBalance.Patches
         private static readonly FieldInfo StageField =
             AccessTools.Field(typeof(SimulationManager), "stage");
 
+        private static readonly FieldInfo TargetSelectionField =
+            AccessTools.Field(typeof(SimulationManager), "targetSelection");
+
+        private static readonly FieldInfo TimeUntilNextShotField =
+            AccessTools.Field(typeof(SimulationManager), "timeUntilNextShot");
+
         private const int PostPlantStageValue = 5;
 
         private static readonly Dictionary<int, (int flasherId, int mapId, int roundNum)> LastFlasherByVictimId =
@@ -127,7 +133,8 @@ namespace MatchEngineFixesAndBalance.Patches
                 isEffectivelyAttacking,
                 applySideBalance,
                 laneDiff,
-                applyMapBalance);
+                applyMapBalance,
+                isSniper: player.GetBestWeaponCarried()?.type == Weapon.Type.sniper);
             dict[player] = UnityEngine.Random.value <= chance;
             return false;
         }
@@ -193,6 +200,7 @@ namespace MatchEngineFixesAndBalance.Patches
         [HarmonyPatch(typeof(SimulationManager), "DoShootingChance")]
         [HarmonyPrefix]
         public static void DoShootingChance_WireUtility_Prefix(
+            BaseMatchPlayer player,
             List<BaseMatchPlayer> attackersInRound,
             List<BaseMatchPlayer> defendersInRound,
             MatchEngineZone.Lane lane,
@@ -227,6 +235,32 @@ namespace MatchEngineFixesAndBalance.Patches
                     isPrePlant, applySideBalance, laneDiff, applyMapBalance);
                 defenseUtilityScore = Mathf.Clamp(defenseUtilityScore + defHold, 0f, 12f);
                 attackUtilityScore = Mathf.Clamp(attackUtilityScore + atkHold, 0f, 10f);
+            }
+
+            // Re-bolting AWPers unpeek behind cover instead of eating 10 free bullets during their 1.18s bolt cycle
+            if (applySideBalance && player != null
+                && TargetSelectionField?.GetValue(null) is Dictionary<BaseMatchPlayer, BaseMatchPlayer> targets
+                && targets.TryGetValue(player, out var target)
+                && target != null
+                && !target.IsDead()
+                && target.GetBestWeaponCarried()?.type == Weapon.Type.sniper
+                && TimeUntilNextShotField?.GetValue(null) is Dictionary<BaseMatchPlayer, float> shotTimers
+                && shotTimers.TryGetValue(target, out float cd)
+                && cd > 0.35f)
+            {
+                if (PlayersInCoverField?.GetValue(null) is Dictionary<BaseMatchPlayer, bool> coverDict)
+                {
+                    coverDict[target] = true;
+                }
+
+                if (attackersInRound != null && attackersInRound.Contains(player))
+                {
+                    defenseUtilityScore = Mathf.Clamp(defenseUtilityScore + 1.6f, 0f, 12f);
+                }
+                else
+                {
+                    attackUtilityScore = Mathf.Clamp(attackUtilityScore + 1.6f, 0f, 10f);
+                }
             }
         }
 

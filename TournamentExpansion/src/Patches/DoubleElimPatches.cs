@@ -41,7 +41,7 @@ namespace TournamentExpansion.Patches
             if (cfg != null && DoubleElimBuilder.IsGslMode(cfg) && nextStageSpots > 0)
             {
                 int inferredAdv = Math.Max(1, nextStageSpots / groups);
-                if (cfg.advanceCountPerGroup <= 0 || (nPerGroup <= 4 && cfg.advanceCountPerGroup != inferredAdv))
+                if (cfg.advanceCountPerGroup <= 0 || cfg.advanceCountPerGroup != inferredAdv)
                 {
                     var cloned = cfg.Clone();
                     cloned.advanceCountPerGroup = inferredAdv;

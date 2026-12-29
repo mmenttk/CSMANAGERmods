@@ -267,12 +267,13 @@ namespace TournamentExpansion.Patches
             leftCol.Add(locCard);
 
             var (schedDd, schedDdLabel) = CreateNativeDropdown(uiTournamentRoot, GetScheduleLabel(locRule.annualSchedule), 280);
+            schedDd.tooltip = "Choose whether this tournament runs in both Spring and Fall, Spring only, or Fall only.";
             schedDd.RegisterCallback<MouseUpEvent>(_ =>
             {
                 locRule.annualSchedule = TournamentHarnessLogic.CycleAnnualSchedule(locRule.annualSchedule);
                 schedDdLabel.text = GetScheduleLabel(locRule.annualSchedule);
             });
-            locCard.Add(CreateNativeRow("Annual Schedule", schedDd));
+            locCard.Add(CreateNativeRow("Annual Schedule", schedDd, 190f, null, "Controls whether this tournament spawns in Spring, Fall, or both halves of the year."));
 
             Action BuildSeasonLocationControls(string seasonLabel, SeasonLocationPin pin)
             {
@@ -352,8 +353,8 @@ namespace TournamentExpansion.Patches
                 });
 
                 RefreshThisPin();
-                locCard.Add(CreateNativeRow($"{seasonLabel} Nation", nationDd));
-                locCard.Add(CreateNativeRow($"{seasonLabel} City", cityDd, 190f, customCityTf));
+                locCard.Add(CreateNativeRow($"{seasonLabel} Nation", nationDd, 190f, null, $"Pin a fixed host country for {seasonLabel} editions, or leave Dynamic (Auto) to roll from the host pool."));
+                locCard.Add(CreateNativeRow($"{seasonLabel} City", cityDd, 190f, customCityTf, $"Pick the nation's built-in city index, or type a custom city name override (e.g. Katowice, Cologne)."));
                 return RefreshThisPin;
             }
 
@@ -365,11 +366,130 @@ namespace TournamentExpansion.Patches
                 refreshFall();
             };
 
+            // Optional per-tournament custom host pool (CSV of NationId:CityName or curated city names)
+            locRule.customHostPool ??= new List<string>();
+            var poolTf = CreateNativeTextField(
+                uiTournamentRoot,
+                MajorAndHostPoolLogic.FormatHostCityPoolCsv(locRule.customHostPool),
+                "Blank = curated CS LAN pool (blocks RU/BY/etc.)",
+                308);
+            poolTf.RegisterValueChangedCallback(e =>
+            {
+                locRule.customHostPool = (e.newValue ?? "")
+                    .Split(new[] { ',', ';', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(s => s.Trim())
+                    .Where(s => s.Length > 0)
+                    .ToList();
+            });
+            locCard.Add(CreateNativeRow("Custom Host Pool", poolTf, 190f, null,
+                "Comma-separated list of 'NationId:CityName' entries (e.g. 27:Copenhagen, 34:Paris, 102:Austin). Leave blank to use the curated 48-city CS LAN pool (blocks Russia/Belarus/etc.)."));
+
+            void AppendHostCityEntry(string entry)
+            {
+                if (string.IsNullOrWhiteSpace(entry)) return;
+                var existing = (poolTf.value ?? "")
+                    .Split(new[] { ',', ';', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(s => s.Trim())
+                    .Where(s => s.Length > 0)
+                    .ToList();
+                if (!existing.Any(x => string.Equals(x, entry.Trim(), StringComparison.OrdinalIgnoreCase)))
+                {
+                    existing.Add(entry.Trim());
+                    poolTf.value = string.Join(", ", existing);
+                }
+            }
+
+            var poolPresets = new VisualElement();
+            poolPresets.style.flexDirection = FlexDirection.Row;
+            poolPresets.style.flexWrap = Wrap.Wrap;
+            poolPresets.style.alignItems = Align.Center;
+            void AddPoolPreset(string label, string csv, string tip = null)
+            {
+                var (btn, _) = CreateNativeButton(uiTournamentRoot, label, primary: false);
+                if (!string.IsNullOrEmpty(tip)) btn.tooltip = tip;
+                btn.style.marginRight = 6;
+                btn.style.marginBottom = 4;
+                btn.style.paddingLeft = 10;
+                btn.style.paddingRight = 10;
+                btn.style.paddingTop = 4;
+                btn.style.paddingBottom = 4;
+                btn.RegisterCallback<MouseUpEvent>(_ => poolTf.value = csv);
+                poolPresets.Add(btn);
+            }
+            AddPoolPreset("Major Pool", "27:Copenhagen, 34:Paris, 36:Cologne, 78:Katowice, 93:Stockholm, 13:Antwerp, 101:London, 40:Budapest, 102:Austin, 16:Rio de Janeiro, 20:Shanghai, 7:Melbourne", "12 iconic global CS Major host cities.");
+            AddPoolPreset("EU LANs", "27:Copenhagen, 34:Paris, 36:Cologne, 36:Berlin, 78:Katowice, 93:Stockholm, 13:Antwerp, 101:London, 81:Bucharest, 84:Belgrade, 79:Lisbon", "11 realistic European LAN arena cities.");
+            AddPoolPreset("Clear", "", "Clear custom pool and revert to default curated CS LAN pool.");
+            locCard.Add(CreateNativeRow("Pool Presets", poolPresets, 190f, null, "Quickly fill or clear the Custom Host Pool CSV."));
+
+            // Searchable City & Nation ID Reference Browsers
+            var browserRow = new VisualElement();
+            browserRow.style.flexDirection = FlexDirection.Row;
+            browserRow.style.flexWrap = Wrap.Wrap;
+            browserRow.style.alignItems = Align.Center;
+
+            var (browseCitiesBtn, _) = CreateNativeButton(uiTournamentRoot, "Browse Cities (+Add)", primary: true);
+            browseCitiesBtn.tooltip = "Search all curated CS LAN/Major cities with NationId:CityName format and click one to append it to Custom Host Pool.";
+            browseCitiesBtn.style.marginRight = 6;
+            browseCitiesBtn.style.marginBottom = 4;
+            browseCitiesBtn.style.paddingLeft = 10;
+            browseCitiesBtn.style.paddingRight = 10;
+            browseCitiesBtn.style.paddingTop = 4;
+            browseCitiesBtn.style.paddingBottom = 4;
+            browseCitiesBtn.RegisterCallback<MouseUpEvent>(_ =>
+            {
+                var options = MajorAndHostPoolLogic.DefaultHostCities
+                    .Select(c =>
+                    {
+                        var nat = nations.FirstOrDefault(n => n.id == c.NationId);
+                        string label = MajorAndHostPoolLogic.FormatCityReferenceLabel(c, nat?.GetName());
+                        return (label, (object)$"{c.NationId}:{c.CityName}");
+                    })
+                    .ToList();
+                ShowNativeSearchPicker(expansionView, uiTournamentRoot, "City ID Reference (Click to Add)", options, selected =>
+                {
+                    if (selected is string entry) AppendHostCityEntry(entry);
+                });
+            });
+            browserRow.Add(browseCitiesBtn);
+
+            var (browseNationsBtn, _) = CreateNativeButton(uiTournamentRoot, "Nation IDs", primary: false);
+            browseNationsBtn.tooltip = "Browse every nation's numeric ID, region, and whether it is blocked by default. Click to append NationId:FirstCity to Custom Host Pool.";
+            browseNationsBtn.style.marginRight = 6;
+            browseNationsBtn.style.marginBottom = 4;
+            browseNationsBtn.style.paddingLeft = 10;
+            browseNationsBtn.style.paddingRight = 10;
+            browseNationsBtn.style.paddingTop = 4;
+            browseNationsBtn.style.paddingBottom = 4;
+            browseNationsBtn.RegisterCallback<MouseUpEvent>(_ =>
+            {
+                var blocked = MajorAndHostPoolLogic.ParseExcludedNationIds(Plugin.ExcludedHostNationIds?.Value);
+                var options = nations
+                    .OrderBy(n => n.id)
+                    .Select(n =>
+                    {
+                        string city = "";
+                        try { city = n.GetCityName(0); } catch { }
+                        string reg = MajorAndHostPoolLogic.GetRegionLabel((int)n.region);
+                        string flag = blocked.Contains(n.id) ? " [BLOCKED]" : "";
+                        string sample = !string.IsNullOrWhiteSpace(city) ? $" • e.g. {city}" : "";
+                        string label = $"#{n.id}  {n.GetName()} ({reg}){sample}{flag}";
+                        return (label, (object)$"{n.id}:{(string.IsNullOrWhiteSpace(city) ? n.GetName() : city)}");
+                    })
+                    .ToList();
+                ShowNativeSearchPicker(expansionView, uiTournamentRoot, "Nation IDs (Click to Add)", options, selected =>
+                {
+                    if (selected is string entry) AppendHostCityEntry(entry);
+                });
+            });
+            browserRow.Add(browseNationsBtn);
+
+            locCard.Add(CreateNativeRow("ID Reference", browserRow, 190f, null, "Look up Nation IDs and curated CS host city codes without leaving the DB Editor."));
+
             // ----- LEFT CARD 2: DYNAMIC EDITION NAMING -----
             var nameCard = CreateCard("Dynamic Edition Naming");
             leftCol.Add(nameCard);
 
-            var tokenGuide = new UiLabel("Tokens: {name}  {city}  {country}  {year}  {season}  {edition}  {roman}");
+            var tokenGuide = new UiLabel("Tokens: {organizer}  {name}  {city}  {country}  {year}  {season}  {edition}  {roman}");
             tokenGuide.style.fontSize = 11;
             tokenGuide.style.color = TextMuted;
             tokenGuide.style.marginBottom = 10;
@@ -393,10 +513,10 @@ namespace TournamentExpansion.Patches
             });
             onlineCityTf.RegisterValueChangedCallback(e => { namingRule.onlineCityLabel = e.newValue; refreshPreview(); });
 
-            nameCard.Add(CreateNativeRow("Base Name", baseNameTf));
-            nameCard.Add(CreateNativeRow("Default Pattern", patternTf));
-            nameCard.Add(CreateNativeRow("Spring Pattern", springPatTf));
-            nameCard.Add(CreateNativeRow("Fall Pattern", fallPatTf));
+            nameCard.Add(CreateNativeRow("Base Name", baseNameTf, 190f, null, "Overrides {name} token. Leave blank to reuse the tournament's original database name."));
+            nameCard.Add(CreateNativeRow("Default Pattern", patternTf, 190f, null, "Format template for tournament editions. Tokens: {organizer}, {name}, {city}, {country}, {year}, {season}, {edition}, {roman}."));
+            nameCard.Add(CreateNativeRow("Spring Pattern", springPatTf, 190f, null, "Optional format override used only for Jan–Jun editions (e.g. '{name} Katowice {year}')."));
+            nameCard.Add(CreateNativeRow("Fall Pattern", fallPatTf, 190f, null, "Optional format override used only for Jul–Dec editions (e.g. '{name} Cologne {year}')."));
 
             var onlineWrap = new VisualElement();
             onlineWrap.style.flexDirection = FlexDirection.Row;
@@ -408,7 +528,53 @@ namespace TournamentExpansion.Patches
             onlineLbl.style.marginRight = 8;
             onlineWrap.Add(onlineLbl);
             onlineWrap.Add(onlineCityTf);
-            nameCard.Add(CreateNativeRow("Edition Start", edStartTf, 190f, onlineWrap));
+            nameCard.Add(CreateNativeRow("Edition Start", edStartTf, 190f, onlineWrap, "Starting counter for {edition} / {roman} (e.g. 23 makes the first edition Season 23)."));
+
+            // Optional dynamic Spring / Fall logos (e.g. swap Katowice vs Cologne logo automatically)
+            var availableLogoNames = DataHandler.tournamentLogos?
+                .Where(x => x != null && !string.IsNullOrEmpty(x.name))
+                .Select(x => x.name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x)
+                .ToList() ?? new List<string>();
+
+            string FormatLogoChoice(string logo) => string.IsNullOrWhiteSpace(logo) || string.Equals(logo, "default", StringComparison.OrdinalIgnoreCase)
+                ? "Template Default"
+                : logo;
+
+            var (springLogoDd, springLogoLbl) = CreateNativeDropdown(uiTournamentRoot, FormatLogoChoice(namingRule.springLogo), 220);
+            springLogoDd.tooltip = "Optional custom logo texture applied automatically to Spring editions (e.g. Katowice logo).";
+            springLogoDd.RegisterCallback<MouseUpEvent>(_ =>
+            {
+                var opts = new List<(string label, object value)> { ("Template Default", "") };
+                opts.AddRange(availableLogoNames.Select(n => (n, (object)n)));
+                ShowNativeSearchPicker(expansionView, uiTournamentRoot, "Select Spring Edition Logo", opts, selected =>
+                {
+                    if (selected is string val)
+                    {
+                        namingRule.springLogo = val;
+                        springLogoLbl.text = FormatLogoChoice(val);
+                    }
+                });
+            });
+            nameCard.Add(CreateNativeRow("Spring Logo", springLogoDd, 190f, null, "Dynamically swaps tournament.logo on Spring editions without modifying the template."));
+
+            var (fallLogoDd, fallLogoLbl) = CreateNativeDropdown(uiTournamentRoot, FormatLogoChoice(namingRule.fallLogo), 220);
+            fallLogoDd.tooltip = "Optional custom logo texture applied automatically to Fall editions (e.g. Cologne logo).";
+            fallLogoDd.RegisterCallback<MouseUpEvent>(_ =>
+            {
+                var opts = new List<(string label, object value)> { ("Template Default", "") };
+                opts.AddRange(availableLogoNames.Select(n => (n, (object)n)));
+                ShowNativeSearchPicker(expansionView, uiTournamentRoot, "Select Fall Edition Logo", opts, selected =>
+                {
+                    if (selected is string val)
+                    {
+                        namingRule.fallLogo = val;
+                        fallLogoLbl.text = FormatLogoChoice(val);
+                    }
+                });
+            });
+            nameCard.Add(CreateNativeRow("Fall Logo", fallLogoDd, 190f, null, "Dynamically swaps tournament.logo on Fall editions without modifying the template."));
 
             var presetsWrap = new VisualElement();
             presetsWrap.style.flexDirection = FlexDirection.Row;
@@ -463,6 +629,12 @@ namespace TournamentExpansion.Patches
                 springPatTf.value = "";
                 fallPatTf.value = "";
             });
+            AddPreset("Dynamic Major TOs", () =>
+            {
+                patternTf.value = "{organizer} {city} Major {year}";
+                springPatTf.value = "";
+                fallPatTf.value = "";
+            });
             nameCard.Add(CreateNativeRow("Presets", presetsWrap));
 
             var previewBox = new VisualElement();
@@ -501,9 +673,9 @@ namespace TournamentExpansion.Patches
                 string springCountry = ResolvePreviewCountry(locRule.springLocation);
                 string fallCountry = ResolvePreviewCountry(locRule.fallLocation);
                 string sp = TournamentNameFormatter.FormatTournamentName(
-                    namingRule, tournament.name, springCity, springCountry, 2026, true, namingRule.editionStart);
+                    namingRule, tournament.name, springCity, springCountry, 2026, true, namingRule.editionStart, "PGL");
                 string fl = TournamentNameFormatter.FormatTournamentName(
-                    namingRule, tournament.name, fallCity, fallCountry, 2026, false, namingRule.editionStart + 1);
+                    namingRule, tournament.name, fallCity, fallCountry, 2026, false, namingRule.editionStart + 1, "BLAST.tv");
                 springPreviewLbl.text = $"Spring 2026:  {sp}";
                 fallPreviewLbl.text = $"Fall 2026:  {fl}";
             };
@@ -706,8 +878,333 @@ namespace TournamentExpansion.Patches
                     else if (string.IsNullOrWhiteSpace(e.newValue)) majCfg.playoffStageIndex = 0;
                 });
 
-                majCard.Add(CreateNativeRow("Sticker Stages CSV", stickerTf, 160f));
-                majCard.Add(CreateNativeRow("Playoff Stage #", playoffTf, 160f));
+                majCard.Add(CreateNativeRow("Sticker Stages CSV", stickerTf, 160f, null, "Stage numbers that trigger Major sticker money payouts (blank = auto)."));
+                majCard.Add(CreateNativeRow("Playoff Stage #", playoffTf, 160f, null, "Explicit playoff stage number for Major MVP/championship logic (0 = auto-detect final stage)."));
+
+                // Uncapped Sticker Pool Low / High (bypasses vanilla focus-out snap-back order bug)
+                var stickLowTf = CreateNativeTextField(uiTournamentRoot, tournament.stickerMoneyLow.ToString(), "0", 120);
+                var stickHighTf = CreateNativeTextField(uiTournamentRoot, tournament.stickerMoneyHigh.ToString(), "0", 120);
+                stickLowTf.maxLength = -1;
+                stickHighTf.maxLength = -1;
+
+                stickLowTf.RegisterValueChangedCallback(e =>
+                {
+                    if (long.TryParse((e.newValue ?? "").Replace(",", "").Trim(), out long val))
+                    {
+                        int clamped = (int)Math.Clamp(val, 0L, MajorAndHostPoolLogic.MaxSafeStickerMoney);
+                        tournament.stickerMoneyLow = clamped;
+                        if (tournament.stickerMoneyHigh < clamped)
+                        {
+                            tournament.stickerMoneyHigh = clamped;
+                            stickHighTf.SetValueWithoutNotify(clamped.ToString());
+                        }
+                    }
+                });
+                stickHighTf.RegisterValueChangedCallback(e =>
+                {
+                    if (long.TryParse((e.newValue ?? "").Replace(",", "").Trim(), out long val))
+                    {
+                        int clamped = (int)Math.Clamp(val, 0L, MajorAndHostPoolLogic.MaxSafeStickerMoney);
+                        tournament.stickerMoneyHigh = clamped;
+                        if (tournament.stickerMoneyLow > clamped)
+                        {
+                            tournament.stickerMoneyLow = clamped;
+                            stickLowTf.SetValueWithoutNotify(clamped.ToString());
+                        }
+                    }
+                });
+
+                majCard.Add(CreateNativeRow("Sticker Low ($)", stickLowTf, 160f, MakeInlineLabel("up to $2B"), "Minimum total Major sticker money pool distributed to participating teams (up to $2B)."));
+                majCard.Add(CreateNativeRow("Sticker High ($)", stickHighTf, 160f, null, "Maximum total Major sticker money pool distributed to participating teams (up to $2B)."));
+
+                var stickerPresets = new VisualElement();
+                stickerPresets.style.flexDirection = FlexDirection.Row;
+                stickerPresets.style.flexWrap = Wrap.Wrap;
+                stickerPresets.style.alignItems = Align.Center;
+                void AddStickerPreset(string label, int lo, int hi)
+                {
+                    var (btn, _) = CreateNativeButton(uiTournamentRoot, label, primary: false);
+                    btn.style.marginRight = 6;
+                    btn.style.marginBottom = 4;
+                    btn.style.paddingLeft = 8;
+                    btn.style.paddingRight = 8;
+                    btn.style.paddingTop = 4;
+                    btn.style.paddingBottom = 4;
+                    btn.RegisterCallback<MouseUpEvent>(_ =>
+                    {
+                        tournament.stickerMoneyLow = lo;
+                        tournament.stickerMoneyHigh = hi;
+                        stickLowTf.SetValueWithoutNotify(lo.ToString());
+                        stickHighTf.SetValueWithoutNotify(hi.ToString());
+                    });
+                    stickerPresets.Add(btn);
+                }
+                AddStickerPreset("Vanilla ($7M)", 6_500_000, 7_000_000);
+                AddStickerPreset("Rio ($40M)", 25_000_000, 40_000_000);
+                AddStickerPreset("Stockholm ($70M)", 45_000_000, 70_000_000);
+                AddStickerPreset("Paris ($110M)", 70_000_000, 110_000_000);
+                AddStickerPreset("Gambling ($250M)", 150_000_000, 250_000_000);
+                majCard.Add(CreateNativeRow("Glory Days", stickerPresets, 160f, null, "Quick presets for historical Major sticker money eras."));
+
+                // ===== DYNAMIC MAJOR ORGANIZERS (TOs): Name, Weight, Region, Pattern, Logo, Per-TO IGS =====
+                majCfg.organizerRules ??= new List<MajorOrganizerRule>();
+                var toDivider = new VisualElement();
+                toDivider.style.borderTopWidth = 1;
+                toDivider.style.borderTopColor = BorderSubtle;
+                toDivider.style.marginTop = 10;
+                toDivider.style.paddingTop = 10;
+                majCard.Add(toDivider);
+
+                var toHeader = new VisualElement();
+                toHeader.style.flexDirection = FlexDirection.Row;
+                toHeader.style.justifyContent = Justify.SpaceBetween;
+                toHeader.style.alignItems = Align.Center;
+                toHeader.style.marginBottom = 8;
+
+                var toTitle = new UiLabel("DYNAMIC MAJOR ORGANIZERS (TOs)");
+                toTitle.style.fontSize = 11;
+                toTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+                toTitle.style.color = AccentBlue;
+                toTitle.tooltip = "Configure each Major TO's spawn weight, region, name pattern, dynamic logo, and whether Majors run by that TO count toward the Intel Grand Slam (e.g. IEM/ESL One = IGS Champ ★, PGL/BLAST = Not IGS).";
+                toHeader.Add(toTitle);
+
+                var toBtns = new VisualElement();
+                toBtns.style.flexDirection = FlexDirection.Row;
+                toBtns.style.alignItems = Align.Center;
+
+                var toList = new VisualElement();
+
+                string FormatToRegion(List<int> regs)
+                {
+                    if (regs == null || regs.Count == 0) return "Global";
+                    if (regs.Count == 1) return MajorAndHostPoolLogic.GetRegionLabel(regs[0]);
+                    if (regs.Contains(0) && regs.Contains(1) && !regs.Contains(2)) return "EU+AM";
+                    return string.Join("+", regs.Select(MajorAndHostPoolLogic.GetRegionLabel));
+                }
+
+                List<int> CycleToRegion(List<int> cur)
+                {
+                    string key = FormatToRegion(cur);
+                    return key switch
+                    {
+                        "Global" => new List<int> { 0 },
+                        "EU" => new List<int> { 1 },
+                        "Americas" => new List<int> { 2 },
+                        "Asia/MENA" => new List<int> { 0, 1 },
+                        _ => new List<int>()
+                    };
+                }
+
+                string[] toIgsCycle = { "default", IgsTiers.Championship, IgsTiers.Eligible, IgsTiers.None };
+                string FormatToIgs(string tier) => tier switch
+                {
+                    IgsTiers.Championship => "IGS Champ ★",
+                    IgsTiers.Eligible => "IGS Eligible",
+                    IgsTiers.None => "Not IGS",
+                    _ => "Template Default"
+                };
+
+                string FormatToLogo(string logo) => logo switch
+                {
+                    "" or null or "auto" => "Auto (Match DB)",
+                    "default" => "Keep Default",
+                    _ => logo
+                };
+
+                void RebuildOrganizerRows()
+                {
+                    toList.Clear();
+                    if (majCfg.organizerRules.Count == 0)
+                    {
+                        var emptyLbl = new UiLabel("Using built-in TO pool (IEM & ESL One default to IGS Champ ★). Click 'Load Pro TOs' to customize.");
+                        emptyLbl.style.fontSize = 11;
+                        emptyLbl.style.color = TextMuted;
+                        emptyLbl.style.whiteSpace = WhiteSpace.Normal;
+                        toList.Add(emptyLbl);
+                        return;
+                    }
+
+                    foreach (var orgRule in majCfg.organizerRules)
+                    {
+                        var localOrg = orgRule;
+                        var sub = new VisualElement();
+                        sub.style.backgroundColor = BgSubCard;
+                        sub.style.borderTopLeftRadius = 4;
+                        sub.style.borderTopRightRadius = 4;
+                        sub.style.borderBottomLeftRadius = 4;
+                        sub.style.borderBottomRightRadius = 4;
+                        sub.style.paddingTop = 8;
+                        sub.style.paddingBottom = 8;
+                        sub.style.paddingLeft = 8;
+                        sub.style.paddingRight = 8;
+                        sub.style.marginBottom = 6;
+
+                        // Row 1: ON/OFF, Name, Weight, Region, Delete
+                        var r1 = new VisualElement();
+                        r1.style.flexDirection = FlexDirection.Row;
+                        r1.style.alignItems = Align.Center;
+                        r1.style.marginBottom = 6;
+
+                        var (enBtn, enLbl) = CreateNativeButton(uiTournamentRoot, localOrg.enabled ? "ON" : "OFF", primary: false, success: localOrg.enabled);
+                        enBtn.tooltip = "Toggle whether this TO can be rolled for future Majors.";
+                        enBtn.style.width = 40;
+                        enBtn.style.height = 26;
+                        enBtn.style.paddingLeft = 4;
+                        enBtn.style.paddingRight = 4;
+                        enBtn.style.paddingTop = 2;
+                        enBtn.style.paddingBottom = 2;
+                        enBtn.style.marginRight = 6;
+                        enBtn.RegisterCallback<MouseUpEvent>(_ =>
+                        {
+                            localOrg.enabled = !localOrg.enabled;
+                            enLbl.text = localOrg.enabled ? "ON" : "OFF";
+                            enBtn.style.backgroundColor = localOrg.enabled ? BgButtonSuccess : BgButtonSecondary;
+                        });
+                        r1.Add(enBtn);
+
+                        var nameTf = CreateNativeTextField(uiTournamentRoot, localOrg.name, "Organizer name (e.g. IEM, PGL, BLAST.tv)", 120, 26);
+                        nameTf.RegisterValueChangedCallback(e => localOrg.name = e.newValue ?? "");
+                        nameTf.style.marginRight = 6;
+                        r1.Add(nameTf);
+
+                        r1.Add(MakeInlineLabel("Wt", 2, 4));
+                        var wtTf = CreateNativeIntField(uiTournamentRoot, localOrg.weight, 42, v => localOrg.weight = Math.Max(0, v));
+                        wtTf.style.height = 26;
+                        wtTf.style.minHeight = 26;
+                        wtTf.tooltip = "Relative probability weight when rolling a random Major organizer.";
+                        wtTf.style.marginRight = 6;
+                        r1.Add(wtTf);
+
+                        var (regDd, regLbl) = CreateNativeDropdown(uiTournamentRoot, FormatToRegion(localOrg.allowedRegions), 94);
+                        regDd.style.height = 26;
+                        regDd.style.minHeight = 26;
+                        regDd.tooltip = "Restrict which host regions this TO can operate in (Global, EU, Americas, Asia/MENA, EU+AM).";
+                        regDd.RegisterCallback<MouseUpEvent>(_ =>
+                        {
+                            localOrg.allowedRegions = CycleToRegion(localOrg.allowedRegions);
+                            regLbl.text = FormatToRegion(localOrg.allowedRegions);
+                        });
+                        r1.Add(regDd);
+
+                        var sp = new VisualElement();
+                        sp.style.flexGrow = 1;
+                        r1.Add(sp);
+
+                        var (delBtn, _) = CreateNativeButton(uiTournamentRoot, "×", primary: false, danger: true);
+                        delBtn.tooltip = "Remove this Major organizer rule.";
+                        delBtn.style.width = 24;
+                        delBtn.style.height = 26;
+                        delBtn.style.paddingLeft = 0;
+                        delBtn.style.paddingRight = 0;
+                        delBtn.style.paddingTop = 0;
+                        delBtn.style.paddingBottom = 0;
+                        delBtn.RegisterCallback<MouseUpEvent>(_ =>
+                        {
+                            majCfg.organizerRules.Remove(localOrg);
+                            RebuildOrganizerRows();
+                        });
+                        r1.Add(delBtn);
+                        sub.Add(r1);
+
+                        // Row 2: Pattern
+                        var r2 = new VisualElement();
+                        r2.style.flexDirection = FlexDirection.Row;
+                        r2.style.alignItems = Align.Center;
+                        r2.style.marginBottom = 6;
+                        r2.Add(MakeInlineLabel("Pat", 0, 6));
+                        var patTf = CreateNativeTextField(uiTournamentRoot, localOrg.pattern, "Name format pattern. Tokens: {organizer}, {city}, {year}.", 336, 26);
+                        patTf.style.flexGrow = 1;
+                        patTf.RegisterValueChangedCallback(e => localOrg.pattern = e.newValue ?? "");
+                        r2.Add(patTf);
+                        sub.Add(r2);
+
+                        // Row 3: Dynamic Logo picker + Per-TO IGS status
+                        var r3 = new VisualElement();
+                        r3.style.flexDirection = FlexDirection.Row;
+                        r3.style.alignItems = Align.Center;
+
+                        r3.Add(MakeInlineLabel("Logo", 0, 6));
+                        var (logoDd, logoLbl) = CreateNativeDropdown(uiTournamentRoot, FormatToLogo(localOrg.logo), 170);
+                        logoDd.style.height = 26;
+                        logoDd.style.minHeight = 26;
+                        logoDd.tooltip = "Dynamic logo for Majors run by this TO. 'Auto (Match DB)' borrows matching textures or DB tournament logos automatically (e.g. IEM Katowice's logo).";
+                        logoDd.RegisterCallback<MouseUpEvent>(_ =>
+                        {
+                            var opts = new List<(string label, object value)>
+                            {
+                                ("Auto (Match DB)", "auto"),
+                                ("Keep Default", "default")
+                            };
+                            opts.AddRange(availableLogoNames.Select(n => (n, (object)n)));
+                            ShowNativeSearchPicker(expansionView, uiTournamentRoot, $"Logo for {localOrg.name} Major", opts, selected =>
+                            {
+                                if (selected is string val)
+                                {
+                                    localOrg.logo = val;
+                                    logoLbl.text = FormatToLogo(val);
+                                }
+                            });
+                        });
+                        logoDd.style.marginRight = 8;
+                        r3.Add(logoDd);
+
+                        r3.Add(MakeInlineLabel("IGS", 0, 6));
+                        var (toIgsDd, toIgsLbl) = CreateNativeDropdown(uiTournamentRoot, FormatToIgs(localOrg.igsTier), 124);
+                        toIgsDd.style.height = 26;
+                        toIgsDd.style.minHeight = 26;
+                        toIgsDd.tooltip = "Controls whether Majors hosted by this TO count toward the Intel Grand Slam (e.g. IEM & ESL One = IGS Champ ★; PGL/BLAST = Not IGS).";
+                        toIgsDd.RegisterCallback<MouseUpEvent>(_ =>
+                        {
+                            int curIdx = Array.IndexOf(toIgsCycle, string.IsNullOrEmpty(localOrg.igsTier) ? "default" : localOrg.igsTier);
+                            localOrg.igsTier = toIgsCycle[(curIdx + 1) % toIgsCycle.Length];
+                            toIgsLbl.text = FormatToIgs(localOrg.igsTier);
+                        });
+                        r3.Add(toIgsDd);
+                        sub.Add(r3);
+
+                        toList.Add(sub);
+                    }
+                }
+
+                var (loadProBtn, _) = CreateNativeButton(uiTournamentRoot, "Load Pro TOs", primary: false);
+                loadProBtn.tooltip = "Populate the 10 curated CS Major TOs (IEM & ESL One set to IGS Champ ★ by default).";
+                loadProBtn.style.marginRight = 6;
+                loadProBtn.style.paddingLeft = 8;
+                loadProBtn.style.paddingRight = 8;
+                loadProBtn.style.paddingTop = 4;
+                loadProBtn.style.paddingBottom = 4;
+                loadProBtn.RegisterCallback<MouseUpEvent>(_ =>
+                {
+                    majCfg.organizerRules = MajorAndHostPoolLogic.CreateDefaultOrganizerRules();
+                    RebuildOrganizerRows();
+                });
+                toBtns.Add(loadProBtn);
+
+                var (addToBtn, _) = CreateNativeButton(uiTournamentRoot, "+ Add TO", primary: true);
+                addToBtn.tooltip = "Add a custom Major organizer rule.";
+                addToBtn.style.paddingLeft = 8;
+                addToBtn.style.paddingRight = 8;
+                addToBtn.style.paddingTop = 4;
+                addToBtn.style.paddingBottom = 4;
+                addToBtn.RegisterCallback<MouseUpEvent>(_ =>
+                {
+                    majCfg.organizerRules.Add(new MajorOrganizerRule
+                    {
+                        name = "Custom TO",
+                        pattern = "{organizer} {city} Major {year}",
+                        logo = "auto",
+                        igsTier = "default",
+                        weight = 10,
+                        enabled = true
+                    });
+                    RebuildOrganizerRows();
+                });
+                toBtns.Add(addToBtn);
+
+                toHeader.Add(toBtns);
+                majCard.Add(toHeader);
+                RebuildOrganizerRows();
+                majCard.Add(toList);
             }
 
             // ----- RIGHT CARD 4b: AWARDS PRESTIGE & INTEL GRAND SLAM -----
@@ -743,7 +1240,7 @@ namespace TournamentExpansion.Patches
                 awardRule.awardTier = awardTierOrder[(idx + 1) % awardTierOrder.Length];
                 awardDdLabel.text = FormatAwardTierLabel(awardRule.awardTier);
             });
-            igsAwardCard.Add(CreateNativeRow("Award Tier", awardDd, 160f));
+            igsAwardCard.Add(CreateNativeRow("Award Tier", awardDd, 160f, null, "Prestige multiplier used by BetterRatingsAndAwards for dynamic MVP/EVP budgets and HLTV Top 20 weighting."));
 
             var weightTf = CreateNativeTextField(
                 uiTournamentRoot,
@@ -761,7 +1258,7 @@ namespace TournamentExpansion.Patches
                     awardRule.weightOverride = 0f;
                 }
             });
-            igsAwardCard.Add(CreateNativeRow("Weight Override", weightTf, 160f, MakeInlineLabel("0 = auto")));
+            igsAwardCard.Add(CreateNativeRow("Weight Override", weightTf, 160f, MakeInlineLabel("0 = auto"), "Override event prestige weight directly (0 uses Award Tier default)."));
 
             string[] igsTierOrder = { IgsTiers.None, IgsTiers.Eligible, IgsTiers.Championship };
             string FormatIgsTierLabel(string tier) => tier switch
@@ -780,7 +1277,7 @@ namespace TournamentExpansion.Patches
                 ExtensionRegistry.SetDatabaseIgsEventTier(tournament.template, next);
                 igsDdLabel.text = FormatIgsTierLabel(next);
             });
-            igsAwardCard.Add(CreateNativeRow("IGS Status", igsDd, 160f));
+            igsAwardCard.Add(CreateNativeRow("IGS Status", igsDd, 160f, null, "Template-level Intel Grand Slam status. For Majors with Dynamic TOs, per-TO IGS rules (e.g. IEM/ESL One = IGS Champ ★) take priority per edition."));
 
             // ----- RIGHT CARD 5: VALIDATION HARNESS -----
             var valCard = new VisualElement();
@@ -926,7 +1423,7 @@ namespace TournamentExpansion.Patches
             card.style.marginBottom = 14;
         }
 
-        internal static VisualElement CreateNativeRow(string labelText, VisualElement control, float labelWidth = 190f, VisualElement extra = null)
+        internal static VisualElement CreateNativeRow(string labelText, VisualElement control, float labelWidth = 190f, VisualElement extra = null, string tooltip = null)
         {
             var row = new VisualElement();
             row.AddToClassList("row");
@@ -935,6 +1432,10 @@ namespace TournamentExpansion.Patches
             row.style.alignItems = Align.Center;
             row.style.minHeight = 34;
             row.style.marginBottom = 8;
+            if (!string.IsNullOrEmpty(tooltip))
+            {
+                row.tooltip = tooltip;
+            }
 
             var lbl = new UiLabel(labelText.ToUpperInvariant());
             lbl.AddToClassList("small-text-title");
@@ -943,6 +1444,10 @@ namespace TournamentExpansion.Patches
             lbl.style.minWidth = labelWidth;
             lbl.style.fontSize = 12;
             lbl.style.color = TextLabel;
+            if (!string.IsNullOrEmpty(tooltip))
+            {
+                lbl.tooltip = tooltip;
+            }
             row.Add(lbl);
 
             row.Add(control);

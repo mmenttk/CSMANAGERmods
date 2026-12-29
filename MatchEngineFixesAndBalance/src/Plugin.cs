@@ -12,7 +12,7 @@ namespace MatchEngineFixesAndBalance
     {
         public const string PluginGuid = "com.csmanager.matchenginefixes";
         public const string PluginName = "Match Engine Fixes & Balance";
-        public const string PluginVersion = "0.1.0";
+        public const string PluginVersion = "0.2.0";
 
         internal static ManualLogSource Log { get; private set; }
         internal static Plugin Instance { get; private set; }
@@ -28,6 +28,8 @@ namespace MatchEngineFixesAndBalance
         internal static ConfigEntry<bool> Fix2DShootingHesitation { get; private set; }
         internal static ConfigEntry<bool> FixRecentMatchesSort { get; private set; }
         internal static ConfigEntry<bool> FixTop30StatFilter { get; private set; }
+        internal static ConfigEntry<bool> Fix2DUtilityUsage { get; private set; }
+        internal static ConfigEntry<bool> EnableMetaStratGenerator { get; private set; }
 
         // QuickSimBugfixes (1.12013 spec)
         internal static ConfigEntry<bool> FixQuickSimMultiManFights { get; private set; }
@@ -44,6 +46,7 @@ namespace MatchEngineFixesAndBalance
         internal static ConfigEntry<bool> EnableAntiSnowballVariance { get; private set; }
         internal static ConfigEntry<bool> RemoveIglSkillNerf { get; private set; }
         internal static ConfigEntry<bool> CompressBulletHitVariance { get; private set; }
+        internal static ConfigEntry<bool> EnableIglTacticalImpact { get; private set; }
 
         internal static ConfigEntry<bool> VerboseLogging { get; private set; }
 
@@ -74,6 +77,10 @@ namespace MatchEngineFixesAndBalance
                 "Bug 11: Sort DataHandler.FindRecentMatches newest-first (descending) instead of oldest-first so News Recent Matches and H2H panels show actual recent matches.");
             FixTop30StatFilter = Config.Bind("CoreBugfixes", "FixTop30StatFilter", true,
                 "Bug 12: Fix PlayerCareerStat.IsEligible(top30) checking opponentRank != top30 instead of opponentRank >= top30 (top30 + top10).");
+            Fix2DUtilityUsage = Config.Bind("CoreBugfixes", "Fix2DUtilityUsage", true,
+                "Bug 13: Fix 2D engine utility bugs (backwards smoke-hoarding timer, unspotted offensive util Catch-22, and 0/0 NaN flash & HE spotted-enemy targeting) for both player and AI teams.");
+            EnableMetaStratGenerator = Config.Bind("CoreBugfixes", "EnableMetaStratGenerator", true,
+                "Add a 1-click 'Auto-Gen Meta Strats' button in the Tactics Playbook editor that builds pro-meta T/CT custom strats using each map's real zones and smokeTarget utility points.");
 
             // QuickSimBugfixes
             FixQuickSimMultiManFights = Config.Bind("QuickSimBugfixes", "FixQuickSimMultiManFights", true,
@@ -100,6 +107,8 @@ namespace MatchEngineFixesAndBalance
                 "Remove the silent -10% non-mental skill nerf applied to every team's IGL in BaseMatchPlayer.UpdateCurrentSkills.");
             CompressBulletHitVariance = Config.Bind("RealisticMatchVariance", "CompressBulletHitVariance", true,
                 "Compress BaseMatchPlayer.CheckIfBulletHits skill accuracy multiplier from [0.78, 1.15] to [0.86, 1.09] so aim duels don't snowball hitChance^2 into extreme KPR maps.");
+            EnableIglTacticalImpact = Config.Bind("RealisticMatchVariance", "EnableIglTacticalImpact", true,
+                "Wire unused BaseMatchTeam.GetDecisionPower() and IGL Leadership/Overview/Decisions into team tactical execution (+4-5.5% for elite IGLs, -3-4.5% for no-IGL PUGs), sharper CT fast-rotates, better overview reads (Quick Sim + 2D), and an anti-tilt leadership shield on round losses.");
 
             VerboseLogging = Config.Bind("Debug", "VerboseLogging", false,
                 "Emit detailed diagnostic logs for match engine fixes and balance adjustments.");

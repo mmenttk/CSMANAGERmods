@@ -21,10 +21,10 @@ if not exist "%PLUGIN_SRC%" (
 
 rem --- Detect which mods are bundled in this package ---
 set "MOD_COUNT=0"
-for %%M in (TournamentExpansion BetterRatingsAndAwards BetterTransfers MatchEngineFixesAndBalance MR15Mode) do (
-    if exist "%PLUGIN_SRC%\%%M\%%M.dll" (
+for /d %%D in ("%PLUGIN_SRC%\*") do (
+    if exist "%%~fD\%%~nxD.dll" (
         set /a MOD_COUNT+=1
-        set "MOD_!MOD_COUNT!=%%M"
+        set "MOD_!MOD_COUNT!=%%~nxD"
     )
 )
 
@@ -172,10 +172,18 @@ copy /Y "%PLUGIN_SRC%\%MNAME%\%MNAME%.dll" "%TARGET_DIR%\%MNAME%.dll" >nul
 if errorlevel 1 (
     echo   [FAIL] Could not copy %MNAME%.dll — make sure CS Manager is closed!
     set /a FAIL_COUNT+=1
-) else (
-    echo   [OK] Installed %MNAME%
-    set /a DONE_COUNT+=1
+    exit /b 1
 )
+if exist "%PLUGIN_SRC%\%MNAME%\assets" (
+    xcopy /E /I /Y /Q "%PLUGIN_SRC%\%MNAME%\assets" "%TARGET_DIR%\assets\" >nul
+    if errorlevel 1 (
+        echo   [FAIL] Could not copy %MNAME% assets — make sure CS Manager is closed!
+        set /a FAIL_COUNT+=1
+        exit /b 1
+    )
+)
+echo   [OK] Installed %MNAME%
+set /a DONE_COUNT+=1
 exit /b 0
 
 :UNINSTALL_ALL

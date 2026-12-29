@@ -16,12 +16,96 @@ namespace MatchEngineFixesAndBalance.Patches
     public static class MatchVariancePatches
     {
         private static bool IsModActive => Plugin.EnableMod == null || Plugin.EnableMod.Value;
+        private static bool IsIglImpactActive => IsModActive && (Plugin.EnableIglTacticalImpact == null || Plugin.EnableIglTacticalImpact.Value);
 
         private static int _cachedRoundMapId;
         private static int _cachedRoundNumber;
         private static int _cachedRoundSeed;
         private static float _cachedAtkRoundFactor = 1f;
         private static float _cachedDefRoundFactor = 1f;
+
+        private static int _cachedIglMapId;
+        private static int _cachedIglRoundNumber;
+        private static int _cachedIglRoundSeed;
+        private static float _cachedAtkIglFactor = 1f;
+        private static float _cachedDefIglFactor = 1f;
+
+        private static bool CanSafelyGetDecisionPower(BaseMatchTeam team) =>
+            team != null
+            && team.players != null
+            && team.players.Count > 0
+            && team.GetEffectiveIgl()?.currentSkills != null
+            && team.GetActiveGeneralTactic() != null;
+
+        private static float ComputeTeamIglExecutionMultiplier(BaseMatchTeam team)
+        {
+            if (team == null || team.players == null || team.players.Count == 0)
+            {
+                return 1f;
+            }
+
+            BaseMatchPlayer igl = team.GetEffectiveIgl();
+            var iglSkills = igl?.currentSkills ?? igl?.skills;
+            if (igl == null || iglSkills == null)
+            {
+                return 1f;
+            }
+
+            GeneralTactic tactic = team.GetActiveGeneralTactic();
+            BaseMatchPlayer sec = tactic != null && tactic.secondIglId > 0 && tactic.secondIglId != igl.id
+                ? team.players.Find(x => x != null && x.id == tactic.secondIglId)
+                : null;
+            var secSkills = sec?.currentSkills ?? sec?.skills;
+            bool hasSec = secSkills != null;
+
+            float callingRating = MatchBalanceLogic.ComputeIglCallingRating(
+                iglSkills.leadership,
+                iglSkills.overview,
+                iglSkills.decisions,
+                hasSec ? secSkills.leadership : 0f,
+                hasSec ? secSkills.overview : 0f,
+                hasSec ? secSkills.decisions : 0f,
+                hasSec);
+
+            float decisionPower = CanSafelyGetDecisionPower(team) ? team.GetDecisionPower() : 0.42f;
+            return MatchBalanceLogic.ComputeIglExecutionMultiplier(callingRating, decisionPower);
+        }
+
+        private static float GetIglExecutionMultiplier(bool isAttacking)
+        {
+            var map = MatchUtil.activeMatchMap;
+            var round = map?.GetActiveBaseMatchRound();
+            if (map == null || round == null || map.team1 == null || map.team2 == null)
+            {
+                return 1f;
+            }
+
+            if (map.mapId != _cachedIglMapId || round.number != _cachedIglRoundNumber || round.seed != _cachedIglRoundSeed)
+            {
+                _cachedIglMapId = map.mapId;
+                _cachedIglRoundNumber = round.number;
+                _cachedIglRoundSeed = round.seed;
+                BaseMatchTeam atkTeam = map.team1.isAttacking ? map.team1 : map.team2;
+                BaseMatchTeam defTeam = map.team1.isAttacking ? map.team2 : map.team1;
+                _cachedAtkIglFactor = ComputeTeamIglExecutionMultiplier(atkTeam);
+                _cachedDefIglFactor = ComputeTeamIglExecutionMultiplier(defTeam);
+            }
+
+            return isAttacking ? _cachedAtkIglFactor : _cachedDefIglFactor;
+        }
+
+        [HarmonyPatch(typeof(BaseMatchTeam), nameof(BaseMatchTeam.SetOverviewPowerForRound))]
+        [HarmonyPostfix]
+        public static void SetOverviewPowerForRound_Postfix(BaseMatchTeam __instance)
+        {
+            if (!IsIglImpactActive || !CanSafelyGetDecisionPower(__instance))
+            {
+                return;
+            }
+            __instance.overviewPowerForRound = MatchBalanceLogic.ComputeEnhancedOverviewPower(
+                __instance.overviewPowerForRound,
+                __instance.GetDecisionPower());
+        }
 
         private static float GetQuickSimRoundExecutionFactor(bool isAttacking)
         {
@@ -166,18 +250,43 @@ namespace MatchEngineFixesAndBalance.Patches
 
         [HarmonyPatch(typeof(BaseMatchPlayer), nameof(BaseMatchPlayer.GetMoodFromRounds))]
         [HarmonyPostfix]
-        public static void GetMoodFromRounds_QuickSimOnly_Postfix(ref float __result)
+        public static void GetMoodFromRounds_QuickSimOnly_Postfix(BaseMatchPlayer __instance, ref float __result)
         {
-            if (!IsModActive || (Plugin.EnableAntiSnowballVariance != null && !Plugin.EnableAntiSnowballVariance.Value))
+            if (!IsModActive)
             {
                 return;
             }
+
             // CRITICAL: Do NOT dampen 2D match mood so visible mood drops and AI <70 timeout triggers work naturally.
-            if (MatchEngineUtil.matchEngineMap != null)
+            bool antiSnowballActive = Plugin.EnableAntiSnowballVariance == null || Plugin.EnableAntiSnowballVariance.Value;
+            if (antiSnowballActive && MatchEngineUtil.matchEngineMap == null)
             {
-                return;
+                __result = MatchBalanceLogic.DampenRoundMoodDelta(__result);
             }
-            __result = MatchBalanceLogic.DampenRoundMoodDelta(__result);
+
+            if (IsIglImpactActive && __result < 0f && __instance != null && MatchUtil.activeMatchMap != null)
+            {
+                var map = MatchUtil.activeMatchMap;
+                BaseMatchTeam team = null;
+                if (map.team1?.players != null && map.team1.players.Contains(__instance))
+                {
+                    team = map.team1;
+                }
+                else if (map.team2?.players != null && map.team2.players.Contains(__instance))
+                {
+                    team = map.team2;
+                }
+
+                float leadership = 10.5f;
+                var igl = team?.GetEffectiveIgl();
+                var iglSkills = igl?.currentSkills ?? igl?.skills;
+                if (iglSkills != null)
+                {
+                    leadership = iglSkills.leadership;
+                }
+
+                __result *= MatchBalanceLogic.ComputeIglLossMoodShield(leadership);
+            }
         }
 
         [HarmonyPatch(typeof(BaseMatchPlayer), nameof(BaseMatchPlayer.CheckIfBulletHits))]
@@ -229,7 +338,8 @@ namespace MatchEngineFixesAndBalance.Patches
             bool isPistolOrSmg = bestWeaponCarried.type == Weapon.Type.pistol || bestWeaponCarried.type == Weapon.Type.smg;
             float distScale = MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(isQuickSim, isSniper, isPistolOrSmg);
             float effDist = distanceToTarget * distScale;
-            float baseHitChance = Mathf.Clamp(Mathf.Lerp(0.8f, minBase, effDist / (acc * 2f)), minBase, 0.8f);
+            float maxBase = MatchBalanceLogic.ComputeBaseHitChanceCap(isSniper, bestWeaponCarried.accuracy);
+            float baseHitChance = Mathf.Clamp(Mathf.Lerp(maxBase, minBase, effDist / (acc * 2f)), minBase, maxBase);
             float distPenalty = 1f - effDist / 100f;
             float moveRecoilPenalty = __instance.recoilFactorFromMoving * bestWeaponCarried.movingAccuracyPenalty * 1.1f;
             float shootRecoilPenalty = __instance.recoilFactorFromShooting / 6f;
@@ -283,14 +393,15 @@ namespace MatchEngineFixesAndBalance.Patches
                 hitChance = Mathf.Clamp(hitChance * GetQuickSimRoundExecutionFactor(__instance.isAttacking), 0f, 0.95f);
             }
 
+            if (IsIglImpactActive)
+            {
+                hitChance = Mathf.Clamp(hitChance * GetIglExecutionMultiplier(__instance.isAttacking), 0f, 0.95f);
+            }
+
             if (UnityEngine.Random.value <= hitChance)
             {
-                float hsRatio = Mathf.Lerp(0.75f, 0.3f, shootRecoil / 2f);
+                float hsRatio = MatchBalanceLogic.ComputeHeadshotRatio(shootRecoil, isSniper);
                 float hsChance = hitChance * hsRatio;
-                if (bestWeaponCarried.type == Weapon.Type.sniper)
-                {
-                    hsChance *= 0.15f;
-                }
                 if (UnityEngine.Random.value <= hsChance)
                 {
                     __result = (BaseMatchPlayer.BulletHit.headshot, hitChance);

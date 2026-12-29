@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.1.0",
+    [string]$Version = "0.2.0",
     [switch]$SkipBuild
 )
 
@@ -15,7 +15,17 @@ $Mods = @(
     "BetterTransfers",
     "MatchEngineFixesAndBalance",
     "MR15Mode",
-    "PlayerBiographies"
+    "PlayerBiographies",
+    "ShotgunArsenal",
+    "EsportsHistory",
+    "ProRegenNames",
+    "PlayerTraits",
+    "ModSettingsTab",
+    "SmartEventScheduler",
+    "PlayerRetraining",
+    "DynamicRivalries",
+    "EconomyRebalancer",
+    "GodModeObserver"
 )
 
 if (-not $SkipBuild) {
@@ -58,16 +68,35 @@ foreach ($mod in $Mods) {
     $destModDir = Join-Path $AllDir "BepInEx\plugins\$mod"
     New-Item -ItemType Directory -Force -Path $destModDir | Out-Null
     Copy-Item (Join-Path $Root "$mod\bin\Release\netstandard2.1\$mod.dll") -Destination $destModDir -Force
+    $assetsDir = Join-Path $Root "$mod\assets"
+    if (Test-Path $assetsDir) {
+        Copy-Item $assetsDir -Destination (Join-Path $destModDir "assets") -Recurse -Force
+    }
+}
+
+function Get-ModVersion([string]$modName, [string]$fallbackVersion) {
+    $pluginCs = Join-Path $Root "$modName\src\Plugin.cs"
+    if (Test-Path $pluginCs) {
+        $content = Get-Content -Path $pluginCs -Raw
+        if ($content -match 'PluginVersion\s*=\s*"([^"]+)"') {
+            return $Matches[1]
+        }
+    }
+    return $fallbackVersion
 }
 
 $AllZip = Join-Path $ReleaseDir "$AllName.zip"
 if (Test-Path $AllZip) { Remove-Item -Force $AllZip }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($AllDir, $AllZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+if (Test-Path $AllDir) {
+    Remove-Item -Recurse -Force $AllDir
+}
 
 # 2. Stage & zip each individual mod
 $TempDir = Join-Path $ReleaseDir "_tmp_stage"
 foreach ($mod in $Mods) {
-    $modZipName = "$mod-v$Version.zip"
+    $modVer = Get-ModVersion -modName $mod -fallbackVersion $Version
+    $modZipName = "$mod-v$modVer.zip"
     $modStage = Join-Path $TempDir $mod
     if (Test-Path $modStage) {
         Remove-Item -Recurse -Force $modStage
@@ -81,6 +110,10 @@ foreach ($mod in $Mods) {
         Copy-Item $ExampleJson -Destination $modStage -Force
     }
     Copy-Item (Join-Path $Root "$mod\bin\Release\netstandard2.1\$mod.dll") -Destination $destModDir -Force
+    $assetsDir = Join-Path $Root "$mod\assets"
+    if (Test-Path $assetsDir) {
+        Copy-Item $assetsDir -Destination (Join-Path $destModDir "assets") -Recurse -Force
+    }
 
     $modZipPath = Join-Path $ReleaseDir $modZipName
     if (Test-Path $modZipPath) { Remove-Item -Force $modZipPath }

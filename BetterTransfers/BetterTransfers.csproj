@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AssemblyName>BetterTransfers</AssemblyName>
     <RootNamespace>BetterTransfers</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
 
   <Import Project="..\CSManagerPlugin.props" />

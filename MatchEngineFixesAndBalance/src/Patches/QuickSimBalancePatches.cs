@@ -40,12 +40,41 @@ namespace MatchEngineFixesAndBalance.Patches
         private static readonly FieldInfo LanesOfPlayersField =
             AccessTools.Field(typeof(SimulationManager), "lanesOfPlayers");
 
+        private static readonly FieldInfo TimeUntilNextShotField =
+            AccessTools.Field(typeof(SimulationManager), "timeUntilNextShot");
+
         private const int LateStageValue = 4;
         private const int PostPlantStageValue = 5;
 
         private static bool IsActive =>
             (Plugin.EnableMod == null || Plugin.EnableMod.Value)
             && (Plugin.BalanceQuickSimSideAdvantage == null || Plugin.BalanceQuickSimSideAdvantage.Value);
+
+        /// <summary>
+        /// Clears excessive AWP bolt carryover when entering Fight Round 2 (vanilla only clears timeUntilNextShot on round 1).
+        /// Runs once per fight round transition, never inside the 48-tick loop.
+        /// </summary>
+        [HarmonyPatch(typeof(SimulationManager), "GetPlayersForFightRound")]
+        [HarmonyPostfix]
+        public static void GetPlayersForFightRound_ResetBoltCarryover_Postfix(int round, List<BaseMatchPlayer> __result)
+        {
+            if (!IsActive || round < 2 || __result == null)
+            {
+                return;
+            }
+            if (!(TimeUntilNextShotField?.GetValue(null) is Dictionary<BaseMatchPlayer, float> shotTimers))
+            {
+                return;
+            }
+
+            foreach (var p in __result)
+            {
+                if (p != null && shotTimers.TryGetValue(p, out float cd) && cd > 0.35f)
+                {
+                    shotTimers[p] = MatchBalanceLogic.CapFightRound2ShotCooldown(cd);
+                }
+            }
+        }
 
         [HarmonyPatch(typeof(SimulationManager), "SetDefenseLaneDistribution")]
         [HarmonyPostfix]
@@ -107,6 +136,17 @@ namespace MatchEngineFixesAndBalance.Patches
             float rotateChance = defTarget.Count == 0
                 ? 0.70f
                 : Mathf.Clamp01(0.35f + 0.25f * defendingTeam.overviewPowerForRound);
+            if ((Plugin.EnableIglTacticalImpact == null || Plugin.EnableIglTacticalImpact.Value)
+                && defendingTeam.players != null
+                && defendingTeam.players.Count > 0
+                && defendingTeam.GetEffectiveIgl()?.currentSkills != null
+                && defendingTeam.GetActiveGeneralTactic() != null)
+            {
+                rotateChance = Mathf.Clamp(
+                    rotateChance + MatchBalanceLogic.ComputeIglFastRotateBonus(defendingTeam.GetDecisionPower()),
+                    0.15f,
+                    0.92f);
+            }
             if (UnityEngine.Random.value > rotateChance)
             {
                 return;

@@ -3,9 +3,20 @@
   <PropertyGroup>
     <AssemblyName>MatchEngineFixesAndBalance</AssemblyName>
     <RootNamespace>MatchEngineFixesAndBalance</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
 
   <Import Project="..\CSManagerPlugin.props" />
+
+  <ItemGroup>
+    <Reference Include="UnityEngine.TilemapModule">
+      <HintPath>$(CSManagerDir)\CS Manager_Data\Managed\UnityEngine.TilemapModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.GridModule">
+      <HintPath>$(CSManagerDir)\CS Manager_Data\Managed\UnityEngine.GridModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
 
 </Project>

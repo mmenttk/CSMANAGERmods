@@ -12,7 +12,7 @@ namespace BetterTransfers
     {
         public const string PluginGuid = "com.csmanager.bettertransfers";
         public const string PluginName = "Better Transfers";
-        public const string PluginVersion = "0.1.0";
+        public const string PluginVersion = "0.2.0";
 
         internal static ManualLogSource Log { get; private set; }
         internal static Plugin Instance { get; private set; }
@@ -23,6 +23,11 @@ namespace BetterTransfers
         internal static ConfigEntry<bool> CalmAiVultures { get; private set; }
         internal static ConfigEntry<bool> ProtectUserStarters { get; private set; }
         internal static ConfigEntry<bool> FreezeAllAiTransfers { get; private set; }
+        internal static ConfigEntry<bool> FixStaffRevolvingDoor { get; private set; }
+        internal static ConfigEntry<bool> FixRandomAiStaffFiring { get; private set; }
+        internal static ConfigEntry<bool> StabilizeAiHeadCoachFiring { get; private set; }
+        internal static ConfigEntry<bool> ImproveAiStaffHiring { get; private set; }
+        internal static ConfigEntry<bool> ProtectUserStaff { get; private set; }
         internal static ConfigEntry<bool> VerboseLogging { get; private set; }
 
         private Harmony _harmony;
@@ -44,6 +49,16 @@ namespace BetterTransfers
                 "Bug 13: Prevent AI teams from bidding on your active (non-benched, non-listed) starters.");
             FreezeAllAiTransfers = Config.Bind("AiTransferSanity", "FreezeAllAiTransfers", false,
                 "Bug 13: Freeze AI player/staff transfers while keeping Profile.ApplyForJob working.");
+            FixStaffRevolvingDoor = Config.Bind("StaffStability", "FixStaffRevolvingDoor", true,
+                "Master toggle for AI staff stability fixes (prevents vanilla's staff revolving door).");
+            FixRandomAiStaffFiring = Config.Bind("StaffStability", "FixRandomAiStaffFiring", true,
+                "Fix vanilla DashboardManager.AiFireStaff weekly random firing of best support staff; only rarely release long-tenured, underqualified support staff.");
+            StabilizeAiHeadCoachFiring = Config.Bind("StaffStability", "StabilizeAiHeadCoachFiring", true,
+                "Fix DashboardManager.UpdateJobSecurity inverted Lerp, enforce a 6-month Head Coach honeymoon, calm weekly sack odds, and grant a 90-day grace period after AI coaching changes.");
+            ImproveAiStaffHiring = Config.Bind("StaffStability", "ImproveAiStaffHiring", true,
+                "Fix Team.FillStaffTransferInterests to evaluate real role skill & potential, prevent lateral/downgrade incumbent churn, block self-bidding, check contract interest, favor free agents, and stop 6-month AI-to-AI poaching dominoes.");
+            ProtectUserStaff = Config.Bind("StaffStability", "ProtectUserStaff", false,
+                "Prevent AI teams from poaching your contracted staff (matches ProtectUserStarters).");
             VerboseLogging = Config.Bind("Debug", "VerboseLogging", false,
                 "Emit detailed diagnostic logs for AI transfer evaluations and bids.");
 

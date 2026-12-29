@@ -3,9 +3,18 @@ using System.Collections.Generic;
 using System.Linq;
 using BetterRatingsAndAwards.Core;
 using BetterTransfers.Core;
+using DynamicRivalries.Core;
+using EconomyRebalancer.Core;
+using EsportsHistory.Core;
 using MatchEngineFixesAndBalance.Core;
+using ModSettingsTab.Core;
 using MR15Mode.Core;
 using PlayerBiographies.Core;
+using PlayerRetraining.Core;
+using PlayerTraits.Core;
+using ProRegenNames.Core;
+using ShotgunArsenal.Core;
+using SmartEventScheduler.Core;
 using TournamentExpansion.Core;
 using TournamentExpansion.Formats;
 using TournamentExpansion.Models;
@@ -117,6 +126,11 @@ namespace TournamentExpansion.Tests
             RunTest("IGS 4 wins WITHOUT Championship waits until Championship win", TestIgsRequiresChampionship);
             RunTest("IGS rolling 10-event window expires win #1 on event #11", TestIgsRollingWindowExpiration);
             RunTest("IGS Giant-Killer spoiler bonus triggers on Match Point", TestIgsSpoilerBonus);
+            RunTest("IGS Champion & Giant-Killer email formatting covers user and AI teams", TestIgsEmailFormatting);
+            RunTest("IGS 3/5 core continuity survives 1-player swaps & logs winning core", TestIgsCoreContinuityWithRosterSwaps);
+            RunTest("IGS roster rebuild (<3 core) resets progress & blocks false spoiler bonus", TestIgsCoreRebuildResetsProgressAndBlocksFalseSpoiler);
+            RunTest("IGS transferred 3-player core carries progress to new org & clinches", TestIgsCoreTransferCarriesToNewOrg);
+            RunTest("IGS trackByPlayerCore=false falls back to org-only tracking", TestIgsCoreTrackingDisabledFallsBackToOrg);
 
             Console.WriteLine("\n--- AiTransferLogic ---");
             RunTest("Skill score penalizes below-ideal players & protects high-skill veterans", TestTransferSkillScorePenalizesBelowIdeal);
@@ -138,6 +152,12 @@ namespace TournamentExpansion.Tests
             RunTest("Carried Tier<=3 SMG upgrades to rifle on flush full buys", TestMatchBalanceUpgradeSmg);
             RunTest("FindRecentMatches comparator sorts newest-first with id tie-break", TestMatchBalanceRecentMatchSortDesc);
             RunTest("PlayerCareerStat Top 30 eligibility includes top30+top10 and excludes top50", TestMatchBalanceTop30Eligibility);
+            RunTest("2D utility hoarding fix rewards full utility instead of empty utility", Test2DUtilityHoardingFix);
+            RunTest("2D offensive utility Catch-22 fix allows fresh pre-throws & protects friendly-fire", Test2DOffensiveUtilityCatch22Fix);
+            RunTest("2D spotted-enemy targeting scales 0.50-0.85 without NaN", Test2DSpottedEnemyTargetingProbability);
+            RunTest("MetaStratBuilder creates 5 Attack + 5 Defense strats with real util tiles", TestMetaStratBuilderAttackAndDefense);
+            RunTest("IGL tactical impact wires calling rating and decisionPower into execution multiplier", TestIglTacticalImpactExecutionAndAura);
+            RunTest("IGL enhanced overview, fast-rotate bonus, and loss mood shield scale properly", TestIglOverviewFastRotateAndMoodShield);
 
             Console.WriteLine("\n--- MrFormatLogic ---");
             RunTest("MR15 regulation and overtime win detection (16-14, 15-15 -> 19-17, 18-18 -> 22-20)", TestMr15RegulationAndOvertimeWins);
@@ -151,6 +171,77 @@ namespace TournamentExpansion.Tests
             RunTest("Biography output is deterministic per milestone and cycles on reroll", TestBioDeterminismAndReroll);
             RunTest("Empty 16yo prospect and rich legend produce safe data-driven trivia", TestBioRichLegendAndEmptyProspectEdgeCases);
             RunTest("Scouting fog-of-war hides exact private personality/skill roasts", TestBioScoutingFogOfWar);
+
+            Console.WriteLine("\n--- ShotgunArsenal ---");
+            RunTest("Shotgun catalog integrity (4 CS shotguns, IDs 29-32, $900 kill reward)", TestShotgunCatalogIntegrity);
+            RunTest("Shotgun multi-pellet distance curve (1-shot close, steep long-range dropoff)", TestShotgunPelletDistanceCurve);
+            RunTest("Shotgun hit chance bonus up close and confetti penalty long range", TestShotgunHitChanceCurve);
+            RunTest("Pro-CS shotgun buy selector respects sides, full buys, anchors, and mult=0", TestShotgunProBuySelector);
+
+            Console.WriteLine("\n--- MajorAndHostPoolLogic ---");
+            RunTest("Host pool excludes blocked nations (RU/BY/UA), respects region, avoids repeats, and parses custom CSV", TestHostPoolExcludesBlockedNationsAndRepeats);
+            RunTest("Dynamic Major naming picks regional TOs, avoids back-to-back repeats, and formats {organizer}", TestDynamicMajorNamingOrganizers);
+            RunTest("Sticker money pool unlocker supports multipliers, direct overrides, and 2B overflow guard", TestStickerMoneyPoolUnlocker);
+            RunTest("Dynamic Major TO rules support weights, regions, disabled skips, and per-TO IGS priority", TestDynamicMajorOrganizerRulesAndIgs);
+            RunTest("Dynamic logo resolution matches explicit, auto texture, DB tournament logos, and fallback", TestDynamicLogoResolution);
+
+            Console.WriteLine("\n--- EsportsHistory ---");
+            RunTest("Hall of Fame score & tier classification (IMMORTAL / HOF / LEGEND / NOTABLE PRO)", TestHistoryHallOfFameScoring);
+            RunTest("All-time leaderboard sorting & Top-10 rating minimum maps filter", TestHistoryLeaderboardSorting);
+            RunTest("Era & Dynasty detector merges overlapping spans & rejects non-qualifying teams", TestHistoryEraAndDynastyDetection);
+            RunTest("Head-to-Head computes series, maps, streak, last-5 form, and per-map breakdown", TestHistoryHeadToHeadAndForm);
+            RunTest("Retirement archival threshold & active/retired merge deduplication", TestHistoryRetirementArchiveAndMerge);
+            RunTest("Legendary IGL converts to Head Coach with high chance & valid staff stats", TestPlayerToStaffIglCoach);
+            RunTest("Young/low-map retirees blocked & role routing picks Analyst/PerfCoach cleanly", TestPlayerToStaffEligibilityAndRoles);
+            RunTest("500 randomized retirement conversions stay strictly within valid staff bounds", TestPlayerToStaffBoundsAcrossManyRolls);
+
+            Console.WriteLine("\n--- ProRegenNames ---");
+            RunTest("Generates 2,500 unique handles across regions with zero random alphanumeric suffix spam", TestProRegenNamesUniquenessAndStyle);
+            RunTest("Region flavor resolver maps countries & fallback regions cleanly", TestProRegenNamesRegionResolution);
+            RunTest("Custom handles parser & leet/caps style toggles respected", TestProRegenNamesCustomAndToggles);
+
+            Console.WriteLine("\n--- PlayerTraits ---");
+            RunTest("Trait evaluation assigns expected badges, enforces exclusions, and caps count", TestPlayerTraitsEvaluationAndExclusions);
+            RunTest("Negative stage traits auto-cure permanently after winning a Big Event or Major", TestPlayerTraitsNegativeAutoCure);
+            RunTest("Round multipliers apply LAN/Online/Pistol/Eco/Ironman safely within [0.90, 1.14]", TestPlayerTraitsMatchMultipliers);
+            RunTest("Mood modifiers (Tilt-Proof/Hot-Headed) and Clutch Minister 1vX boost", TestPlayerTraitsMoodAndClutch);
+
+            Console.WriteLine("\n--- ModSettingsTab ---");
+            RunTest("Setting label formatter preserves acronyms and filtering hides Debug entries", TestModSettingsLabelAndFiltering);
+            RunTest("Numeric step helpers avoid float drift and scale step size cleanly", TestModSettingsNumericSteps);
+
+            Console.WriteLine("\n--- SmartEventScheduler ---");
+            RunTest("Never skips Majors/rep-15+ or risks underfilling brackets", TestSchedulerProtections);
+            RunTest("Scales skip probability with burnout, congestion, and prestige", TestSchedulerBurnoutScaling);
+
+            Console.WriteLine("\n--- PlayerRetraining ---");
+            RunTest("Young high-IQ players retrain faster than older veterans & complete at 100%", TestRetrainingSpeedAndCompletion);
+            RunTest("Position labels cover all 9 MapPositionAttribute slots cleanly", TestRetrainingPositionLabels);
+
+            Console.WriteLine("\n--- DynamicRivalries ---");
+            RunTest("Rivalry heat tiers escalate with playoffs, Majors, finals, and poaching", TestRivalryHeatAndTiers);
+            RunTest("Derby skill boost scales safely and caps at 1.06x", TestRivalryDerbyBoost);
+
+            Console.WriteLine("\n--- EconomyRebalancer ---");
+            RunTest("Scales $260k Branding Lv 9 & $110k Academy Lv 4 cleanly with curve softening", TestEconomyFacilityScaling);
+            RunTest("Zero/negative costs stay safe and rounding hits $500/$100 increments", TestEconomyZeroAndRounding);
+            RunTest("Player salary curve matches realistic T2/T1.5/Superstar tiers and semi-pro scaling", TestEconomySalaryCurveRealism);
+            RunTest("Washed overpay ratchet capped at 1.25x fair value & staff salaries scaled cleanly", TestEconomySalaryOverpayRatchetFixAndStaff);
+
+            Console.WriteLine("\n--- StaffStabilityLogic ---");
+            RunTest("Coach sack weekly chance is strictly monotonic and enforces honeymoon", TestStaffCoachSackCurveAndHoneymoon);
+            RunTest("Role skill average covers all 6 roles including HeadOfAcademy and Scout", TestStaffRoleSkillAverageAllRoles);
+            RunTest("Random AI release only targets long-tenured underqualified support staff", TestStaffReleaseQualificationAndTenure);
+            RunTest("Filled-role replacement hunt honors retirement/expiry, tenure, and 0.00025 roll", TestStaffHuntReplacementRules);
+            RunTest("AI poaching guard blocks 6-17m lateral moves & permits step-ups/expiries", TestStaffPoachingGuard);
+            RunTest("Upgrade gate blocks lateral/downgrades and approves clear skill/potential gains", TestStaffUpgradeGate);
+            RunTest("Candidate scoring weights role skill, free-agent preference, and poach friction", TestStaffCandidateScoring);
+
+            Console.WriteLine("\n--- GodModeObserver ---");
+            RunTest("Target date calculation handles Days, Dec->Jan EndOfMonth, EndOfSeason, and leap years", TestObserverTargetDates);
+            RunTest("Pause trigger evaluation enforces priority ordering cleanly", TestObserverPausePriorities);
+            RunTest("GOTV spectator lead routing never enters Speech, Tactics, or Call screens", TestObserverSpectatorRouting);
+            RunTest("Observer email auto-dismiss preserves employed mail and applied job offers", TestObserverEmailDismissal);
 
             Console.WriteLine($"\n=== Summary: {_passed} passed, {_failed} failed ===");
             return _failed == 0 ? 0 : 1;
@@ -1089,6 +1180,115 @@ namespace TournamentExpansion.Tests
             AssertEqual(1, state.spoilerBonuses.Count, "spoiler bonus persisted in history");
         }
 
+        private static void TestIgsCoreContinuityWithRosterSwaps()
+        {
+            var state = new IgsSaveState();
+            var cfg = MakeStandardIgsConfig();
+
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 1, 6, "IEM Katowice", 2026, 2, true, 10, "MOUZ", 20, "FaZe",
+                new List<int> { 1, 2, 3, 4, 5 }, new List<string> { "p1", "p2", "p3", "p4", "p5" });
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 2, 54, "EPL S23", 2026, 3, false, 10, "MOUZ", 20, "FaZe",
+                new List<int> { 1, 2, 3, 4, 6 }, new List<string> { "p1", "p2", "p3", "p4", "p6" });
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 3, 56, "IEM Dallas", 2026, 5, false, 10, "MOUZ", 20, "FaZe",
+                new List<int> { 1, 2, 3, 7, 6 }, new List<string> { "p1", "p2", "p3", "p7", "p6" });
+            var clinch = IgsLogic.RecordEligibleTournamentResult(state, cfg, 4, 54, "EPL S24", 2026, 9, false, 10, "MOUZ", 20, "FaZe",
+                new List<int> { 1, 2, 3, 7, 8 }, new List<string> { "p1", "p2", "p3", "p7", "p8" });
+
+            Assert(clinch.GrandSlamWon, "4 wins keeping 3/5 core [1,2,3] clinches Grand Slam");
+            Assert(clinch.WinningPlayerIds.SequenceEqual(new[] { 1, 2, 3, 7, 8 }), "winning player IDs stored on outcome");
+            Assert(state.completedSeasons[0].winningPlayerNames.SequenceEqual(new[] { "p1", "p2", "p3", "p7", "p8" }), "winning player names persisted on season record");
+
+            var (_, paragraphs) = IgsLogic.BuildGrandSlamEmailContent(clinch, state.currentSeason, true);
+            Assert(paragraphs.Any(p => p.Contains("Winning Core:") && p.Contains("p1") && p.Contains("p8")), "email includes winning core");
+        }
+
+        private static void TestIgsCoreRebuildResetsProgressAndBlocksFalseSpoiler()
+        {
+            var state = new IgsSaveState();
+            var cfg = MakeStandardIgsConfig();
+
+            // Team 10 wins 3 events with [1,2,3,4,5]
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 1, 6, "IEM Katowice", 2026, 2, true, 10, "Vitality", 20, "FaZe",
+                new List<int> { 1, 2, 3, 4, 5 }, new List<string> { "a", "b", "c", "d", "e" });
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 2, 54, "EPL S23", 2026, 3, false, 10, "Vitality", 20, "FaZe",
+                new List<int> { 1, 2, 3, 4, 5 }, new List<string> { "a", "b", "c", "d", "e" });
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 3, 56, "IEM Dallas", 2026, 5, false, 10, "Vitality", 20, "FaZe",
+                new List<int> { 1, 2, 3, 4, 5 }, new List<string> { "a", "b", "c", "d", "e" });
+
+            // Rebuild: only 2 players [1,2] remain!
+            var rebuiltRoster = new List<int> { 1, 2, 6, 7, 8 };
+            var standings = IgsLogic.GetActiveStandings(
+                state, cfg,
+                new Dictionary<int, List<int>> { { 10, rebuiltRoster } },
+                new Dictionary<int, string> { { 10, "Vitality" } });
+            AssertEqual(0, standings.Count, "rebuilt org (<3 core) drops out of active standings");
+
+            // Rebuilt Vitality loses a final -> NO false Spoiler Bonus
+            var lossOut = IgsLogic.RecordEligibleTournamentResult(state, cfg, 4, 54, "EPL S24", 2026, 9, false, 20, "FaZe", 10, "Vitality",
+                new List<int> { 21, 22, 23, 24, 25 }, null, rebuiltRoster);
+            Assert(!lossOut.SpoilerBonusTriggered, "rebuilt org losing final must NOT trigger spoiler bonus");
+
+            // Rebuilt Vitality wins a 4th event -> resets to 1/4 instead of clinching
+            var winOut = IgsLogic.RecordEligibleTournamentResult(state, cfg, 5, 56, "IEM Cologne", 2026, 10, false, 10, "Vitality", 20, "FaZe",
+                rebuiltRoster, new List<string> { "a", "b", "f", "g", "h" });
+            Assert(!winOut.GrandSlamWon, "rebuilt org winning 4th event must NOT clinch");
+            var post = IgsLogic.GetActiveStandings(state, cfg,
+                new Dictionary<int, List<int>> { { 10, rebuiltRoster } },
+                new Dictionary<int, string> { { 10, "Vitality" } });
+            AssertEqual(1, post.Single(s => s.TeamId == 10).ActiveWins, "rebuilt org resets to 1/4");
+        }
+
+        private static void TestIgsCoreTransferCarriesToNewOrg()
+        {
+            var state = new IgsSaveState();
+            var cfg = MakeStandardIgsConfig();
+
+            // Core [1,2,3] wins 2 events under Team 10
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 1, 6, "IEM Katowice", 2026, 2, true, 10, "OldOrg", 30, "G2",
+                new List<int> { 1, 2, 3, 4, 5 }, new List<string> { "p1", "p2", "p3", "p4", "p5" });
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 2, 54, "EPL S23", 2026, 3, false, 10, "OldOrg", 30, "G2",
+                new List<int> { 1, 2, 3, 4, 5 }, new List<string> { "p1", "p2", "p3", "p4", "p5" });
+
+            // Core [1,2,3] moves to Team 20!
+            var rosters = new Dictionary<int, List<int>>
+            {
+                { 10, new List<int> { 4, 5, 90, 91, 92 } },
+                { 20, new List<int> { 1, 2, 3, 10, 11 } }
+            };
+            var names = new Dictionary<int, string> { { 10, "OldOrg" }, { 20, "NewOrg" } };
+
+            var standings = IgsLogic.GetActiveStandings(state, cfg, rosters, names);
+            AssertEqual(1, standings.Count, "only NewOrg remains eligible");
+            AssertEqual(20, standings[0].TeamId, "NewOrg inherits the 2 wins");
+            AssertEqual(2, standings[0].ActiveWins, "2/4 active wins carried over");
+
+            // 2 more wins under NewOrg clinch IGS!
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 3, 56, "IEM Dallas", 2026, 5, false, 20, "NewOrg", 30, "G2",
+                new List<int> { 1, 2, 3, 10, 11 }, new List<string> { "p1", "p2", "p3", "p10", "p11" });
+            var clinch = IgsLogic.RecordEligibleTournamentResult(state, cfg, 4, 54, "EPL S24", 2026, 9, false, 20, "NewOrg", 30, "G2",
+                new List<int> { 1, 2, 3, 10, 11 }, new List<string> { "p1", "p2", "p3", "p10", "p11" });
+            Assert(clinch.GrandSlamWon, "transferred 3-player core clinches IGS under NewOrg");
+            AssertEqual(20, clinch.GrandSlamWinnerTeamId, "NewOrg credited as winning org");
+        }
+
+        private static void TestIgsCoreTrackingDisabledFallsBackToOrg()
+        {
+            var state = new IgsSaveState();
+            var cfg = MakeStandardIgsConfig();
+            cfg.trackByPlayerCore = false;
+
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 1, 6, "IEM Katowice", 2026, 2, true, 10, "OrgA", 20, "OrgB",
+                new List<int> { 1, 2, 3, 4, 5 });
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 2, 54, "EPL S23", 2026, 3, false, 10, "OrgA", 20, "OrgB",
+                new List<int> { 1, 2, 3, 4, 5 });
+            IgsLogic.RecordEligibleTournamentResult(state, cfg, 3, 56, "IEM Dallas", 2026, 5, false, 10, "OrgA", 20, "OrgB",
+                new List<int> { 1, 2, 3, 4, 5 });
+            var clinch = IgsLogic.RecordEligibleTournamentResult(state, cfg, 4, 54, "EPL S24", 2026, 9, false, 10, "OrgA", 20, "OrgB",
+                new List<int> { 50, 51, 52, 53, 54 });
+
+            Assert(clinch.GrandSlamWon, "org-only mode ignores full 5-player roster swap");
+        }
+
         private static void TestTransferSkillScorePenalizesBelowIdeal()
         {
             float ideal = 205f;
@@ -1208,6 +1408,16 @@ namespace TournamentExpansion.Tests
             Assert(Math.Abs(minF - 0.90f) < 0.001f, $"min factor = 0.90 (got {minF})");
             Assert(Math.Abs(midF - 0.98f) < 0.001f, $"mid factor = 0.98 (got {midF})");
             Assert(Math.Abs(maxF - 1.06f) < 0.001f, $"max factor = 1.06 (got {maxF})");
+
+            // Custom high-acc sniper cap & realistic HS% & Fight Round 2 bolt carryover reset
+            Assert(Math.Abs(MatchBalanceLogic.ComputeBaseHitChanceCap(false, 54f) - 0.80f) < 0.001f, "non-sniper cap stays 0.80");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeBaseHitChanceCap(true, 36f) - 0.80f) < 0.001f, "vanilla 36-acc sniper cap = 0.80");
+            float awp54Cap = MatchBalanceLogic.ComputeBaseHitChanceCap(true, 54f);
+            Assert(awp54Cap > 0.87f && awp54Cap <= 0.90f, $"custom 54-acc AWP cap in (0.87, 0.90] (got {awp54Cap})");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeHeadshotRatio(0f, false) - 0.50f) < 0.001f, "rifler base HS ratio = 0.50");
+            Assert(MatchBalanceLogic.ComputeHeadshotRatio(0f, true) < 0.12f, "sniper base HS ratio < 0.12");
+            Assert(Math.Abs(MatchBalanceLogic.CapFightRound2ShotCooldown(1.18f) - 0.25f) < 0.001f, "AWP bolt carryover capped to 0.25");
+            Assert(Math.Abs(MatchBalanceLogic.CapFightRound2ShotCooldown(0.15f) - 0.15f) < 0.001f, "normal reaction timer untouched");
         }
 
         private static void TestMatchBalanceMoodDampening()
@@ -1226,10 +1436,12 @@ namespace TournamentExpansion.Tests
         {
             float atkCover = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, true, true, 5f, true);
             float defMirage = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, false, true, 5f, true);
+            float defSniper = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, false, true, 5f, true, isSniper: true);
             float defTrainB = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, false, true, 2f, true);
             float defAnubisB = MatchBalanceLogic.ComputeQuickSimCoverChance(10f, 10f, 10f, false, true, 10f, true);
 
             Assert(defMirage > atkCover, $"defender cover ({defMirage}) > attacker ({atkCover})");
+            Assert(defSniper > defMirage, $"sniper cover ({defSniper}) > non-sniper ({defMirage})");
             Assert(defTrainB > defMirage, $"Train B (diff=2) cover ({defTrainB}) > Mirage ({defMirage})");
             Assert(defAnubisB < defMirage, $"Anubis B (diff=10) cover ({defAnubisB}) < Mirage ({defMirage})");
         }
@@ -1256,9 +1468,9 @@ namespace TournamentExpansion.Tests
             var (dustBDef, _) = MatchBalanceLogic.ComputeQuickSimHoldUtilityAdjustments(true, true, 1f, true);
             var (anuDef, anuAtk) = MatchBalanceLogic.ComputeQuickSimHoldUtilityAdjustments(true, true, 10f, true);
 
-            Assert(Math.Abs(mirDef - 1.85f) < 0.001f && mirAtk == 0f, $"neutral pre-plant CT hold ~1.85 ({mirDef}, {mirAtk})");
+            Assert(Math.Abs(mirDef - 2.55f) < 0.001f && mirAtk == 0f, $"neutral pre-plant CT hold ~2.55 ({mirDef}, {mirAtk})");
             Assert(trnDef > mirDef && trnAtk == 0f, $"Train CT hold ({trnDef}) > Mirage ({mirDef})");
-            Assert(dustBDef <= 1.85f + 2.2f * 0.80f + 0.01f, $"Dust2 B=1 CT outlier capped cleanly ({dustBDef})");
+            Assert(dustBDef <= 2.55f + 2.6f * 1.05f + 0.01f, $"Dust2 B=1 CT outlier capped cleanly ({dustBDef})");
             Assert(anuDef < mirDef && anuAtk > 0f && anuAtk < 1.0f, $"Anubis T-sided ({anuDef}, {anuAtk}) weakens CT hold & boosts T entry lightly");
         }
 
@@ -1298,11 +1510,11 @@ namespace TournamentExpansion.Tests
             Assert(MatchBalanceLogic.ShouldForceBuyAfterPistolLoss(true, false, 0.45f), "CT R2 force-buy triggers within 50%");
             Assert(!MatchBalanceLogic.ShouldForceBuyAfterPistolLoss(true, false, 0.60f), "CT R2 force-buy skips above 50%");
             Assert(!MatchBalanceLogic.ShouldForceBuyAfterPistolLoss(false, true, 0.01f), "Non-R2 never triggers pistol-loss force-buy");
-            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimSniperDistanceScale(true) - 0.42f) < 0.001f, "Quick Sim sniper distance scale = 0.42");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimSniperDistanceScale(true) - 0.22f) < 0.001f, "Quick Sim sniper distance scale = 0.22");
             Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimSniperDistanceScale(false) - 0.20f) < 0.001f, "2D sniper distance scale = 0.20");
             Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(true, false, true) - 0.55f) < 0.001f, "Quick Sim pistol/smg distance scale = 0.55");
             Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(false, false, true) - 1.0f) < 0.001f, "2D pistol/smg distance scale = 1.0");
-            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(true, true, false) - 0.42f) < 0.001f, "Quick Sim sniper distance scale via unified helper = 0.42");
+            Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimWeaponDistanceScale(true, true, false) - 0.22f) < 0.001f, "Quick Sim sniper distance scale via unified helper = 0.22");
             Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimRoundExecutionFactor(0f) - 0.83f) < 0.001f, "round exec low = 0.83");
             Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimRoundExecutionFactor(0.5f) - 1.00f) < 0.001f, "round exec mid = 1.00");
             Assert(Math.Abs(MatchBalanceLogic.ComputeQuickSimRoundExecutionFactor(1f) - 1.17f) < 0.001f, "round exec high = 1.17");
@@ -1453,6 +1665,167 @@ namespace TournamentExpansion.Tests
             AssertEqual(true, MatchBalanceLogic.IsCareerStatEligible(3, 3), "top10 includes top10(3)");
         }
 
+        private static void Test2DUtilityHoardingFix()
+        {
+            Assert(Math.Abs(MatchBalanceLogic.Compute2DUtilityLeftTimingScore(10f) - 1.0f) < 0.001f, "10 smokes/mollies -> 1.0");
+            Assert(Math.Abs(MatchBalanceLogic.Compute2DUtilityLeftTimingScore(5f) - 0.5f) < 0.001f, "5 smokes/mollies -> 0.5");
+            Assert(Math.Abs(MatchBalanceLogic.Compute2DUtilityLeftTimingScore(0f) - 0.0f) < 0.001f, "0 smokes/mollies -> 0.0");
+            Assert(Math.Abs(MatchBalanceLogic.Compute2DUtilityLeftTimingScore(15f) - 1.0f) < 0.001f, "Clamped <= 1.0");
+        }
+
+        private static void Test2DOffensiveUtilityCatch22Fix()
+        {
+            float boosted = MatchBalanceLogic.Compute2DOffensiveUtilityThrowScore(
+                vanillaScore: -3.5f, timingScore: 0.7f, utilityTimeBias: 0.4f,
+                alreadyThrownDivider: 1f, throwersAssigned: 0, isPlaybook: false, isOffensiveIntention: true);
+            Assert(boosted > 0f, $"Fresh unspotted offensive throw allowed (got {boosted})");
+
+            float ffBlocked = MatchBalanceLogic.Compute2DOffensiveUtilityThrowScore(
+                vanillaScore: -1000f, timingScore: 0.9f, utilityTimeBias: 0.2f,
+                alreadyThrownDivider: 1f, throwersAssigned: 0, isPlaybook: false, isOffensiveIntention: true);
+            AssertEqual(-1000f, ffBlocked, "Friendly-fire LOS block preserved");
+
+            float alreadyAssigned = MatchBalanceLogic.Compute2DOffensiveUtilityThrowScore(
+                vanillaScore: -2.0f, timingScore: 0.7f, utilityTimeBias: 0.4f,
+                alreadyThrownDivider: 1f, throwersAssigned: 1, isPlaybook: false, isOffensiveIntention: true);
+            AssertEqual(-2.0f, alreadyAssigned, "No spam when thrower already assigned");
+
+            float alreadyThrown = MatchBalanceLogic.Compute2DOffensiveUtilityThrowScore(
+                vanillaScore: -2.0f, timingScore: 0.7f, utilityTimeBias: 0.4f,
+                alreadyThrownDivider: 2.0f, throwersAssigned: 0, isPlaybook: false, isOffensiveIntention: true);
+            AssertEqual(-2.0f, alreadyThrown, "No spam when already thrown");
+        }
+
+        private static void Test2DSpottedEnemyTargetingProbability()
+        {
+            Assert(MatchBalanceLogic.ShouldTargetSpottedEnemyTile(0f, 0.49f), "0 overview hits at 0.49 (min 0.50)");
+            Assert(!MatchBalanceLogic.ShouldTargetSpottedEnemyTile(0f, 0.51f), "0 overview misses at 0.51");
+            Assert(MatchBalanceLogic.ShouldTargetSpottedEnemyTile(1f, 0.84f), "1.0 overview hits at 0.84 (max 0.85)");
+            Assert(!MatchBalanceLogic.ShouldTargetSpottedEnemyTile(1f, 0.86f), "1.0 overview misses at 0.86");
+        }
+
+        private static void TestMetaStratBuilderAttackAndDefense()
+        {
+            var zones = new List<MapZoneInfo>
+            {
+                new MapZoneInfo
+                {
+                    ZoneName = "A_Site", Lane = 0, YScore = 10, IsBombSite = true,
+                    UtilityPoints = new List<UtilityPointInfo>
+                    {
+                        new UtilityPointInfo { ZoneName = "A_Site", TileX = 1, TileY = 1, TileNumber = 1 },
+                        new UtilityPointInfo { ZoneName = "A_Site", TileX = 2, TileY = 1, TileNumber = 2 },
+                        new UtilityPointInfo { ZoneName = "A_Site", TileX = 3, TileY = 1, TileNumber = 3 }
+                    }
+                },
+                new MapZoneInfo
+                {
+                    ZoneName = "A_Main", Lane = 0, YScore = 5, IsContestedEarly = true,
+                    UtilityPoints = new List<UtilityPointInfo>
+                    {
+                        new UtilityPointInfo { ZoneName = "A_Main", TileX = 4, TileY = 2, TileNumber = 1 }
+                    }
+                },
+                new MapZoneInfo
+                {
+                    ZoneName = "B_Site", Lane = 1, YScore = 10, IsBombSite = true,
+                    UtilityPoints = new List<UtilityPointInfo>
+                    {
+                        new UtilityPointInfo { ZoneName = "B_Site", TileX = 10, TileY = 1, TileNumber = 1 },
+                        new UtilityPointInfo { ZoneName = "B_Site", TileX = 11, TileY = 1, TileNumber = 2 },
+                        new UtilityPointInfo { ZoneName = "B_Site", TileX = 12, TileY = 1, TileNumber = 3 }
+                    }
+                },
+                new MapZoneInfo
+                {
+                    ZoneName = "B_Main", Lane = 1, YScore = 5, IsTransition = true,
+                    UtilityPoints = new List<UtilityPointInfo>
+                    {
+                        new UtilityPointInfo { ZoneName = "B_Main", TileX = 13, TileY = 2, TileNumber = 1 }
+                    }
+                },
+                new MapZoneInfo
+                {
+                    ZoneName = "Mid", Lane = 2, YScore = 7, IsMidControl = true, IsContestedEarly = true,
+                    UtilityPoints = new List<UtilityPointInfo>
+                    {
+                        new UtilityPointInfo { ZoneName = "Mid", TileX = 6, TileY = 5, TileNumber = 1 },
+                        new UtilityPointInfo { ZoneName = "Mid", TileX = 7, TileY = 5, TileNumber = 2 }
+                    }
+                },
+                new MapZoneInfo { ZoneName = "T_Spawn", Lane = 2, SpawnStatus = 0 }
+            };
+
+            var atk = MetaStratBuilder.BuildMetaStrats(zones, attacking: true);
+            var def = MetaStratBuilder.BuildMetaStrats(zones, attacking: false);
+            AssertEqual(5, atk.Count, "5 Attack strats");
+            AssertEqual(5, def.Count, "5 Defense strats");
+
+            foreach (var strat in atk.Concat(def))
+            {
+                Assert(strat.Instructions.Any(i => !i.IsUtility), $"{strat.Name} has player instructions");
+                Assert(strat.Instructions.Any(i => i.IsUtility), $"{strat.Name} has utility instructions");
+                foreach (var grp in strat.Instructions.Where(i => !i.IsUtility).GroupBy(i => i.Step))
+                {
+                    AssertEqual(5, grp.Sum(i => i.NumberOfPlayers), $"{strat.Name} step {grp.Key} assigns 5 players");
+                }
+            }
+
+            // Graceful fallback for maps without a Mid zone
+            var noMid = zones.Where(z => z.Lane != 2).ToList();
+            var atkNoMid = MetaStratBuilder.BuildMetaStrats(noMid, attacking: true);
+            var defNoMid = MetaStratBuilder.BuildMetaStrats(noMid, attacking: false);
+            AssertEqual(5, atkNoMid.Count, "5 Attack strats without Mid");
+            AssertEqual(5, defNoMid.Count, "5 Defense strats without Mid");
+        }
+
+        private static void TestIglTacticalImpactExecutionAndAura()
+        {
+            float eliteSolo = MatchBalanceLogic.ComputeIglCallingRating(19f, 18f, 18f, 0f, 0f, 0f, false);
+            float eliteWithCo = MatchBalanceLogic.ComputeIglCallingRating(19f, 18f, 18f, 16f, 15f, 16f, true);
+            float eliteWithWeakSec = MatchBalanceLogic.ComputeIglCallingRating(19f, 18f, 18f, 6f, 6f, 6f, true);
+            Assert(eliteSolo > 18f, $"elite solo IGL rating > 18 (got {eliteSolo})");
+            Assert(eliteWithCo < eliteSolo && eliteWithCo > 17f, $"elite IGL + strong Co-IGL stays > 17 (got {eliteWithCo})");
+            Assert(eliteWithCo > eliteWithWeakSec, "strong Co-IGL beats weak Co-IGL");
+
+            float eliteMult = MatchBalanceLogic.ComputeIglExecutionMultiplier(eliteSolo, 0.80f);
+            float neutralMult = MatchBalanceLogic.ComputeIglExecutionMultiplier(10.5f, 0.42f);
+            float pugMult = MatchBalanceLogic.ComputeIglExecutionMultiplier(5.5f, 0.18f);
+            float extremeHigh = MatchBalanceLogic.ComputeIglExecutionMultiplier(30f, 2.0f);
+            float extremeLow = MatchBalanceLogic.ComputeIglExecutionMultiplier(0f, -1.0f);
+
+            Assert(eliteMult >= 1.04f && eliteMult <= 1.055f, $"elite IGL mult ~1.04-1.055 (got {eliteMult})");
+            Assert(Math.Abs(neutralMult - 1.000f) < 0.0001f, $"neutral IGL mult = 1.000 (got {neutralMult})");
+            Assert(pugMult >= 0.955f && pugMult <= 0.975f, $"no-IGL PUG mult ~0.955-0.975 (got {pugMult})");
+            Assert(Math.Abs(extremeHigh - 1.055f) < 0.0001f, "upper clamp = 1.055");
+            Assert(Math.Abs(extremeLow - 0.955f) < 0.0001f, "lower clamp = 0.955");
+        }
+
+        private static void TestIglOverviewFastRotateAndMoodShield()
+        {
+            float lowOv = MatchBalanceLogic.ComputeEnhancedOverviewPower(0.45f, 0.20f);
+            float highOv = MatchBalanceLogic.ComputeEnhancedOverviewPower(0.45f, 0.80f);
+            float minOv = MatchBalanceLogic.ComputeEnhancedOverviewPower(0f, 0f);
+            float maxOv = MatchBalanceLogic.ComputeEnhancedOverviewPower(1f, 2f);
+            Assert(highOv > lowOv, $"enhanced overview rises with decisionPower ({highOv} > {lowOv})");
+            Assert(Math.Abs(minOv - 0.05f) < 0.0001f, $"overview floor = 0.05 (got {minOv})");
+            Assert(Math.Abs(maxOv - 1.00f) < 0.0001f, $"overview ceiling = 1.00 (got {maxOv})");
+
+            float rotHigh = MatchBalanceLogic.ComputeIglFastRotateBonus(0.75f);
+            float rotMid = MatchBalanceLogic.ComputeIglFastRotateBonus(0.42f);
+            float rotLow = MatchBalanceLogic.ComputeIglFastRotateBonus(0.15f);
+            Assert(rotHigh > 0f && rotHigh <= 0.18f, $"high decisionPower boosts fast-rotate (got {rotHigh})");
+            Assert(Math.Abs(rotMid) < 0.0001f, $"neutral decisionPower = 0 bonus (got {rotMid})");
+            Assert(rotLow < 0f && rotLow >= -0.12f, $"low decisionPower penalizes fast-rotate (got {rotLow})");
+
+            float shield20 = MatchBalanceLogic.ComputeIglLossMoodShield(20f);
+            float shieldMid = MatchBalanceLogic.ComputeIglLossMoodShield(10.5f);
+            float shield1 = MatchBalanceLogic.ComputeIglLossMoodShield(1f);
+            Assert(Math.Abs(shield20 - 0.65f) < 0.0001f, $"leadership 20 mood shield = 0.65 (got {shield20})");
+            Assert(Math.Abs(shieldMid - 1.00f) < 0.0001f, $"leadership 10.5 mood shield = 1.00 (got {shieldMid})");
+            Assert(Math.Abs(shield1 - 1.15f) < 0.0001f, $"leadership 1 mood shield = 1.15 (got {shield1})");
+        }
+
         private static void TestBioToneSwitchingAndNoUnresolvedTokens()
         {
             var snap = new PlayerBioSnapshot
@@ -1596,6 +1969,1087 @@ namespace TournamentExpansion.Tests
             Assert(!fogBio.PlainTextForClipboard.Contains("18/20"), "Fog-of-war hides exact AWP desire");
             Assert(!fogBio.PlainTextForClipboard.Contains("85%"), "Fog-of-war hides exact burnout");
             Assert(fogBio.Sections[3].Body.Contains("fog-of-war"), "Fog-of-war emits rumor prose");
+        }
+
+        private static void TestShotgunCatalogIntegrity()
+        {
+            var specs = ShotgunLogic.GetAllSpecs();
+            AssertEqual(4, specs.Count, "4 shotguns registered");
+            Assert(ShotgunLogic.IsShotgun(29) && ShotgunLogic.IsShotgun(32), "IDs 29-32 recognized");
+            Assert(!ShotgunLogic.IsShotgun(28) && !ShotgunLogic.IsShotgun(33), "Adjacent IDs rejected");
+            foreach (var s in specs)
+            {
+                AssertEqual(900, s.KillReward, $"{s.Name} has $900 kill reward");
+                Assert(s.Price >= 1050 && s.Price <= 2000, $"{s.Name} price sane");
+            }
+            AssertEqual(3, ShotgunLogic.GetSpec(ShotgunLogic.Xm1014Id).Tier, "XM1014 is Tier 3 for rifle upgrade compatibility");
+            AssertEqual(1, ShotgunLogic.GetSpec(ShotgunLogic.Mag7Id).Availability, "MAG-7 is CT-only");
+            AssertEqual(0, ShotgunLogic.GetSpec(ShotgunLogic.SawedOffId).Availability, "Sawed-Off is T-only");
+        }
+
+        private static void TestShotgunPelletDistanceCurve()
+        {
+            int mag7CloseHs = ShotgunLogic.ComputeShotgunDamage(ShotgunLogic.Mag7Id, true, true, true, 5f);
+            int mag7LongBody = ShotgunLogic.ComputeShotgunDamage(ShotgunLogic.Mag7Id, false, true, true, 26f);
+            int novaUnarmored = ShotgunLogic.ComputeShotgunDamage(ShotgunLogic.NovaId, false, false, false, 6f);
+            int novaArmored = ShotgunLogic.ComputeShotgunDamage(ShotgunLogic.NovaId, false, true, true, 6f);
+            int sawedLong = ShotgunLogic.ComputeShotgunDamage(ShotgunLogic.SawedOffId, false, true, true, 26f);
+
+            float qsDist = 12f * ShotgunLogic.ComputeQuickSimShotgunDistanceScale();
+            int mag7QsBody = ShotgunLogic.ComputeShotgunDamage(ShotgunLogic.Mag7Id, false, true, true, qsDist);
+            int sawedQsBody = ShotgunLogic.ComputeShotgunDamage(ShotgunLogic.SawedOffId, false, true, true, qsDist);
+
+            Assert(mag7CloseHs >= 100, $"MAG-7 point-blank headshot kills armored enemy (got {mag7CloseHs})");
+            Assert(mag7QsBody >= 100, $"MAG-7 Quick Sim mean-duel body kills armored enemy (got {mag7QsBody} at {qsDist:F2}u)");
+            Assert(sawedQsBody >= 100, $"Sawed-Off Quick Sim mean-duel body kills armored enemy (got {sawedQsBody} at {qsDist:F2}u)");
+            Assert(mag7LongBody <= 20, $"MAG-7 long-range body shoots confetti (got {mag7LongBody})");
+            Assert(novaUnarmored >= 100 && novaArmored < 65, $"Nova shreds unarmored ({novaUnarmored}) vs armored ({novaArmored})");
+            Assert(sawedLong <= 15, $"Sawed-Off long-range is tiny (got {sawedLong})");
+        }
+
+        private static void TestShotgunHitChanceCurve()
+        {
+            float closeMult = ShotgunLogic.ComputeShotgunHitChanceMultiplier(ShotgunLogic.Mag7Id, 4f);
+            float longMult = ShotgunLogic.ComputeShotgunHitChanceMultiplier(ShotgunLogic.Mag7Id, 28f);
+            Assert(closeMult > 1.10f, $"Close hit multiplier > 1.10 (got {closeMult})");
+            Assert(longMult < 0.50f, $"Long hit multiplier < 0.50 (got {longMult})");
+        }
+
+        private static void TestShotgunProBuySelector()
+        {
+            // Full buy non-anchor always buys rifle
+            AssertEqual(0, ShotgunLogic.SelectShotgunIdForBuy(false, false, 3500, 8, false, 1f, 0.01f, 0.1f), "CT non-anchor buys rifle on full buy");
+            AssertEqual(0, ShotgunLogic.SelectShotgunIdForBuy(true, false, 3500, 8, false, 1f, 0.01f, 0.1f), "T buys rifle on full buy");
+            // Sniper never buys shotgun
+            AssertEqual(0, ShotgunLogic.SelectShotgunIdForBuy(false, true, 1500, 8, true, 1f, 0.01f, 0.1f), "AWPer never buys shotgun");
+            // Mult=0 disables buys completely
+            AssertEqual(0, ShotgunLogic.SelectShotgunIdForBuy(false, false, 1500, 8, true, 0f, 0.01f, 0.1f), "Mult=0 disables buys");
+            // CT force-buy anchor picks MAG-7 / XM1014
+            AssertEqual(ShotgunLogic.Mag7Id, ShotgunLogic.SelectShotgunIdForBuy(false, false, 1400, 8, true, 1f, 0.10f, 0.2f), "CT anchor buys MAG-7 at $1400");
+            AssertEqual(ShotgunLogic.Xm1014Id, ShotgunLogic.SelectShotgunIdForBuy(false, false, 2100, 8, true, 1f, 0.10f, 0.1f), "CT anchor buys XM1014 at $2100");
+            // FAMAS / Galil budget protection
+            AssertEqual(0, ShotgunLogic.SelectShotgunIdForBuy(true, false, 1850, 8, false, 1f, 0.01f, 0.5f), "T buys Galil instead of shotgun at $1850");
+            AssertEqual(0, ShotgunLogic.SelectShotgunIdForBuy(false, false, 2100, 8, true, 1f, 0.20f, 0.1f), "CT anchor prefers FAMAS most of the time at $2100");
+            AssertEqual(ShotgunLogic.Mag7Id, ShotgunLogic.SelectShotgunIdForBuy(false, false, 1950, 8, false, 1f, 0.03f, 0.2f), "CT non-anchor low roll at $1950 buys MAG-7");
+            // T force-buy never gets MAG-7, CT never gets Sawed-Off
+            int tPick = ShotgunLogic.SelectShotgunIdForBuy(true, false, 1500, 8, false, 1f, 0.05f, 0.8f);
+            Assert(tPick == ShotgunLogic.SawedOffId, $"T picks Sawed-Off at high variant (got {tPick})");
+            int ctPick = ShotgunLogic.SelectShotgunIdForBuy(false, false, 1200, 8, true, 1f, 0.05f, 0.9f);
+            Assert(ctPick == ShotgunLogic.NovaId, $"CT picks Nova at $1200 (got {ctPick})");
+            // Carried shotgun upgrade policy
+            Assert(ShotgunLogic.ShouldUpgradeCarriedShotgun(true, ShotgunLogic.Mag7Id, 3900, false, true), "CT upgrades MAG-7 at $3900");
+            Assert(!ShotgunLogic.ShouldUpgradeCarriedShotgun(true, ShotgunLogic.Mag7Id, 3899, false, true), "CT keeps MAG-7 below $3900");
+            Assert(ShotgunLogic.ShouldUpgradeCarriedShotgun(true, ShotgunLogic.SawedOffId, 3700, true, false), "T upgrades Sawed-Off at $3700");
+            Assert(!ShotgunLogic.ShouldUpgradeCarriedShotgun(true, ShotgunLogic.Xm1014Id, 4000, false, true), "CT close-anchor keeps XM1014 at $4000");
+            Assert(ShotgunLogic.ShouldUpgradeCarriedShotgun(true, ShotgunLogic.Xm1014Id, 4400, false, true), "CT close-anchor upgrades XM1014 at $4400");
+            Assert(!ShotgunLogic.ShouldUpgradeCarriedShotgun(false, ShotgunLogic.Mag7Id, 5000, false, true), "No upgrade on non-full-buy round");
+        }
+
+        private static void TestHostPoolExcludesBlockedNationsAndRepeats()
+        {
+            var excluded = MajorAndHostPoolLogic.ParseExcludedNationIds(null);
+            Assert(excluded.Contains(82) && excluded.Contains(12) && excluded.Contains(99), "Russia, Belarus, Ukraine excluded by default");
+
+            // 200 rolls across major/non-major must never pick blocked nations
+            for (int i = 0; i < 200; i++)
+            {
+                double r = (i * 0.37123) % 1.0;
+                double regR = (i * 0.1931) % 1.0;
+                var picked = MajorAndHostPoolLogic.PickHostCity(i % 2 == 0, null, null, excluded, null, r, regR);
+                Assert(!excluded.Contains(picked.NationId), $"Picked nation {picked.NationId} ({picked.CityName}) must not be excluded");
+            }
+
+            // insideRegion stays inside Americas (1)
+            for (int i = 0; i < 30; i++)
+            {
+                var picked = MajorAndHostPoolLogic.PickHostCity(false, 1, null, excluded, null, i / 30.0, 0.1);
+                AssertEqual(1, picked.Region, $"insideRegion=1 picked Americas city ({picked.CityName})");
+            }
+
+            // Recent cities avoided when alternatives exist
+            var custom = MajorAndHostPoolLogic.ParseHostCityPoolCsv("27:Copenhagen, 34:Paris");
+            AssertEqual(2, custom.Count, "Custom CSV parsed 2 entries");
+            var avoidCph = MajorAndHostPoolLogic.PickHostCity(true, null, custom, excluded, new[] { "Copenhagen" }, 0.0, 0.1);
+            AssertEqual("Paris", avoidCph.CityName, "Avoids recently used Copenhagen");
+        }
+
+        private static void TestDynamicMajorNamingOrganizers()
+        {
+            // China (20, region 2) strongly favors Perfect World
+            int pwCount = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                var spec = MajorAndHostPoolLogic.PickMajorOrganizer(20, 2, "", null, i / 40.0);
+                if (spec.Name == "Perfect World") pwCount++;
+            }
+            Assert(pwCount >= 18, $"China Majors heavily prefer Perfect World (got {pwCount}/40)");
+
+            // USA (102, region 1) allows ELEAGUE/MLG/BLAST.tv
+            var usaOrgs = new HashSet<string>();
+            for (int i = 0; i < 100; i++)
+            {
+                usaOrgs.Add(MajorAndHostPoolLogic.PickMajorOrganizer(102, 1, "", null, i / 100.0).Name);
+            }
+            Assert(usaOrgs.Contains("ELEAGUE") && usaOrgs.Contains("MLG") && usaOrgs.Contains("BLAST.tv"), "USA pool includes ELEAGUE, MLG, BLAST.tv");
+
+            // Never repeats lastOrganizer back-to-back
+            for (int i = 0; i < 20; i++)
+            {
+                var spec = MajorAndHostPoolLogic.PickMajorOrganizer(27, 0, "PGL", null, i / 20.0);
+                Assert(spec.Name != "PGL", $"Should not repeat PGL back-to-back (got {spec.Name})");
+            }
+
+            // Formats Major name & {organizer} token cleanly
+            var pgl = MajorAndHostPoolLogic.DefaultMajorOrganizers.First(o => o.Name == "PGL");
+            AssertEqual("PGL Major Copenhagen 2027", MajorAndHostPoolLogic.FormatMajorName(pgl, "Copenhagen", 2027), "PGL Major format");
+
+            var rule = new TournamentNamingRule { template = 9, pattern = "{organizer} {city} Major {year}" };
+            AssertEqual("BLAST.tv Austin Major 2027",
+                TournamentNameFormatter.FormatTournamentName(rule, "Major", "Austin", "USA", 2027, true, 1, "BLAST.tv"),
+                "{organizer} token formatted");
+
+            // Upgrade detection
+            Assert(MajorAndHostPoolLogic.ShouldUseDynamicMajorNaming(new TournamentNamingRule { pattern = "{city} Major {year}" }), "Generic {city} Major {year} upgrades");
+            Assert(!MajorAndHostPoolLogic.ShouldUseDynamicMajorNaming(new TournamentNamingRule { pattern = "{name} Season {edition}" }), "Custom non-Major pattern preserved");
+            Assert(MajorAndHostPoolLogic.IsGenericCityMajorName("Cologne Major 2027", "Cologne", 2027), "Detects generic city major name");
+            Assert(!MajorAndHostPoolLogic.IsGenericCityMajorName("PGL Major Cologne 2027", "Cologne", 2027), "Leaves already-branded Major alone");
+        }
+
+        private static void TestStickerMoneyPoolUnlocker()
+        {
+            var scaled = MajorAndHostPoolLogic.ResolveStickerPoolRange(6_500_000, 7_000_000, 10f, 0, 0);
+            AssertEqual(65_000_000, scaled.low, "10x multiplier low = $65M");
+            AssertEqual(70_000_000, scaled.high, "10x multiplier high = $70M");
+
+            var paris = MajorAndHostPoolLogic.ResolveStickerPoolRange(6_500_000, 7_000_000, 1f, 70_000_000, 110_000_000);
+            AssertEqual(70_000_000, paris.low, "Paris override low = $70M");
+            AssertEqual(110_000_000, paris.high, "Paris override high = $110M");
+
+            var clamped = MajorAndHostPoolLogic.ResolveStickerPoolRange(6_500_000, 7_000_000, 500f, 0, 0);
+            AssertEqual(MajorAndHostPoolLogic.MaxSafeStickerMoney, clamped.low, "Overflow clamped to $2B");
+            AssertEqual(MajorAndHostPoolLogic.MaxSafeStickerMoney, clamped.high, "Overflow clamped to $2B");
+        }
+
+        private static void TestDynamicMajorOrganizerRulesAndIgs()
+        {
+            var defaults = MajorAndHostPoolLogic.CreateDefaultOrganizerRules();
+            AssertEqual(10, defaults.Count, "10 default pro TO rules");
+            AssertEqual(IgsTiers.Championship, defaults.Single(r => r.name == "IEM").igsTier, "IEM defaults to IGS Championship");
+            AssertEqual(IgsTiers.Championship, defaults.Single(r => r.name == "ESL One").igsTier, "ESL One defaults to IGS Championship");
+            AssertEqual(IgsTiers.None, defaults.Single(r => r.name == "PGL").igsTier, "PGL defaults to Not IGS");
+            AssertEqual(IgsTiers.None, defaults.Single(r => r.name == "BLAST.tv").igsTier, "BLAST.tv defaults to Not IGS");
+
+            // Custom rules: skip disabled, enforce region, avoid back-to-back repeat
+            var rules = new List<MajorOrganizerRule>
+            {
+                new MajorOrganizerRule { name = "IEM", pattern = "IEM {city} Major {year}", weight = 10, igsTier = IgsTiers.Championship, logo = "iem_logo", enabled = true },
+                new MajorOrganizerRule { name = "DisabledTO", weight = 999, enabled = false },
+                new MajorOrganizerRule { name = "AsiaOnly", weight = 50, allowedRegions = new List<int> { 2 }, igsTier = IgsTiers.None, enabled = true }
+            };
+
+            var euPick = MajorAndHostPoolLogic.PickMajorOrganizerRule(rules, 36, 0, "", null, 0.5);
+            AssertEqual("IEM", euPick.Name, "EU skips DisabledTO and AsiaOnly -> picks IEM");
+            AssertEqual(IgsTiers.Championship, euPick.IgsTier, "Picked IEM carries IGS Championship");
+            AssertEqual("iem_logo", euPick.Logo, "Picked IEM carries custom logo");
+
+            var asiaNoRepeat = MajorAndHostPoolLogic.PickMajorOrganizerRule(rules, 20, 2, "IEM", null, 0.5);
+            AssertEqual("AsiaOnly", asiaNoRepeat.Name, "Avoids repeating IEM back-to-back in Asia");
+
+            // Priority: per-tournament override > TO rule > template
+            AssertEqual(IgsTiers.Eligible, MajorAndHostPoolLogic.ResolveEffectiveIgsTier(IgsTiers.Eligible, IgsTiers.None, IgsTiers.Championship), "Per-tournament override wins");
+            AssertEqual(IgsTiers.Championship, MajorAndHostPoolLogic.ResolveEffectiveIgsTier("", IgsTiers.Championship, IgsTiers.None), "TO rule overrides template");
+            AssertEqual(IgsTiers.None, MajorAndHostPoolLogic.ResolveEffectiveIgsTier(null, "default", IgsTiers.None), "Default inherits template");
+            AssertEqual(IgsTiers.None, MajorAndHostPoolLogic.ResolveEffectiveIgsTier(null, IgsTiers.None, IgsTiers.Championship), "Explicit TO 'none' blocks template championship");
+        }
+
+        private static void TestDynamicLogoResolution()
+        {
+            var avail = new List<string> { "major_base", "blast_major", "pgl", "custom_iem_katowice" };
+            var dbLogos = new List<(string TournamentName, string Logo)>
+            {
+                ("IEM Katowice 2026", "custom_iem_katowice"),
+                ("ESL Pro League", "epl_logo")
+            };
+
+            AssertEqual("major_base", MajorAndHostPoolLogic.ResolveDynamicLogo("IEM", "default", avail, dbLogos, "major_base"), "'default' keeps template logo");
+            AssertEqual("pgl", MajorAndHostPoolLogic.ResolveDynamicLogo("IEM", "pgl", avail, dbLogos, "major_base"), "Explicit logo honored");
+            AssertEqual("blast_major", MajorAndHostPoolLogic.ResolveDynamicLogo("BLAST.tv", "auto", avail, dbLogos, "major_base"), "Auto prefers <key>_major texture");
+            AssertEqual("pgl", MajorAndHostPoolLogic.ResolveDynamicLogo("PGL", "", avail, dbLogos, "major_base"), "Auto matches exact texture");
+            AssertEqual("custom_iem_katowice", MajorAndHostPoolLogic.ResolveDynamicLogo("IEM", "auto", avail, dbLogos, "major_base"), "Auto borrows matching DB tournament logo");
+            AssertEqual("major_base", MajorAndHostPoolLogic.ResolveDynamicLogo("ELEAGUE", "auto", avail, dbLogos, "major_base"), "Falls back cleanly when no match exists");
+
+            var label = MajorAndHostPoolLogic.FormatCityReferenceLabel(
+                MajorAndHostPoolLogic.DefaultHostCities.First(c => c.CityName == "Copenhagen"), "Denmark");
+            Assert(label.Contains("27:Copenhagen") && label.Contains("Denmark") && label.Contains("[MAJOR]"), $"City ref label clean ({label})");
+        }
+
+        private static void TestHistoryHallOfFameScoring()
+        {
+            var goat = new PlayerHistoryEntry
+            {
+                PlayerId = 1,
+                Name = "Goat",
+                MajorsWon = 4,
+                MajorMvps = 3,
+                TotalMvps = 12,
+                TotalEvps = 15,
+                BigEventTrophies = 10,
+                TotalTrophies = 18,
+                Top1Count = 3,
+                Top20Count = 8,
+                BestTop20Rank = 1,
+                Top10Maps = 350,
+                Top10Rating = 1.28f,
+                CareerMaps = 600
+            };
+            var hof = new PlayerHistoryEntry
+            {
+                PlayerId = 2,
+                Name = "HofStar",
+                MajorsWon = 1,
+                MajorMvps = 1,
+                TotalMvps = 3,
+                TotalEvps = 6,
+                BigEventTrophies = 3,
+                TotalTrophies = 5,
+                Top20Count = 3,
+                BestTop20Rank = 4,
+                Top10Maps = 150,
+                Top10Rating = 1.12f,
+                CareerMaps = 250
+            };
+            var legend = new PlayerHistoryEntry
+            {
+                PlayerId = 3,
+                Name = "MajorChamp",
+                MajorsWon = 1,
+                BigEventTrophies = 2,
+                TotalTrophies = 3,
+                TotalEvps = 3,
+                Top10Maps = 80,
+                Top10Rating = 1.05f,
+                CareerMaps = 120
+            };
+            var rookie = new PlayerHistoryEntry
+            {
+                PlayerId = 4,
+                Name = "Rookie",
+                CareerMaps = 20,
+                Top10Maps = 5,
+                Top10Rating = 1.40f
+            };
+
+            HistoryLogic.ComputeHallOfFameScore(goat);
+            HistoryLogic.ComputeHallOfFameScore(hof);
+            HistoryLogic.ComputeHallOfFameScore(legend);
+            HistoryLogic.ComputeHallOfFameScore(rookie);
+
+            AssertEqual("IMMORTAL", goat.HallOfFameTier, "4-Major GOAT is IMMORTAL");
+            AssertEqual("HALL OF FAME", hof.HallOfFameTier, "Major MVP + Top 20 star is HALL OF FAME");
+            AssertEqual("LEGEND", legend.HallOfFameTier, "Major champ + big events is LEGEND");
+            AssertEqual("COMPETITOR", rookie.HallOfFameTier, "Tiny sample rookie stays COMPETITOR");
+            Assert(goat.HallOfFameScore > hof.HallOfFameScore && hof.HallOfFameScore > legend.HallOfFameScore, "HOF scores strictly ordered");
+        }
+
+        private static void TestHistoryLeaderboardSorting()
+        {
+            var entries = new List<PlayerHistoryEntry>
+            {
+                new PlayerHistoryEntry { PlayerId = 1, Name = "SmallSample", Top10Maps = 12, Top10Rating = 1.65f, MajorsWon = 0, TotalMvps = 0 },
+                new PlayerHistoryEntry { PlayerId = 2, Name = "RealStar", Top10Maps = 120, Top10Rating = 1.24f, MajorsWon = 1, TotalMvps = 4, CareerMaps = 200 },
+                new PlayerHistoryEntry { PlayerId = 3, Name = "MajorKing", Top10Maps = 100, Top10Rating = 1.15f, MajorsWon = 3, MajorMvps = 2, TotalMvps = 3, CareerMaps = 350 },
+                new PlayerHistoryEntry { PlayerId = 4, Name = "Grinder", Top10Maps = 80, Top10Rating = 1.02f, MajorsWon = 0, TotalTrophies = 8, CareerMaps = 500 }
+            };
+
+            var byTop10 = HistoryLogic.RankLeaderboard(entries, LeaderboardCategory.Top10Rating, limit: 10, minTop10Maps: 30);
+            AssertEqual(3, byTop10.Count, "SmallSample (<30 top-10 maps) excluded from Top-10 rating leaderboard");
+            AssertEqual("RealStar", byTop10[0].Name, "RealStar leads Top-10 rating");
+
+            var byMajors = HistoryLogic.RankLeaderboard(entries, LeaderboardCategory.Majors);
+            AssertEqual("MajorKing", byMajors[0].Name, "MajorKing leads Majors");
+
+            var byMvps = HistoryLogic.RankLeaderboard(entries, LeaderboardCategory.Mvps);
+            AssertEqual("RealStar", byMvps[0].Name, "RealStar leads MVPs");
+
+            var byTrophies = HistoryLogic.RankLeaderboard(entries, LeaderboardCategory.Trophies);
+            AssertEqual("Grinder", byTrophies[0].Name, "Grinder leads Trophies");
+
+            var byMaps = HistoryLogic.RankLeaderboard(entries, LeaderboardCategory.MapsPlayed);
+            AssertEqual("Grinder", byMaps[0].Name, "Grinder leads Maps Played");
+        }
+
+        private static void TestHistoryEraAndDynastyDetection()
+        {
+            var trophies = new List<TeamTrophyRecord>
+            {
+                // Team 1: 3 Majors + 3 Big Events across 20 months -> merged into 1 DYNASTY
+                new TeamTrophyRecord { TournamentId = 1, TournamentName = "Major 1", TeamId = 1, TeamName = "AstralisX", Year = 2026, Month = 5, Reputation = 15, IsMajor = true, IsBigEvent = true, RosterNames = new List<string> { "p1", "p2", "p3", "p4", "p5" } },
+                new TeamTrophyRecord { TournamentId = 2, TournamentName = "IEM Kato", TeamId = 1, TeamName = "AstralisX", Year = 2026, Month = 8, Reputation = 14, IsMajor = false, IsBigEvent = true, RosterNames = new List<string> { "p1", "p2", "p3", "p4", "p5" } },
+                new TeamTrophyRecord { TournamentId = 3, TournamentName = "Major 2", TeamId = 1, TeamName = "AstralisX", Year = 2026, Month = 11, Reputation = 15, IsMajor = true, IsBigEvent = true, RosterNames = new List<string> { "p1", "p2", "p3", "p4", "p5" } },
+                new TeamTrophyRecord { TournamentId = 4, TournamentName = "Cologne", TeamId = 1, TeamName = "AstralisX", Year = 2027, Month = 3, Reputation = 14, IsMajor = false, IsBigEvent = true, RosterNames = new List<string> { "p1", "p2", "p3", "p4", "p6" } },
+                new TeamTrophyRecord { TournamentId = 5, TournamentName = "Major 3", TeamId = 1, TeamName = "AstralisX", Year = 2027, Month = 10, Reputation = 15, IsMajor = true, IsBigEvent = true, RosterNames = new List<string> { "p1", "p2", "p3", "p4", "p6" } },
+                // Team 2: 2 scattered big events -> NOT an era
+                new TeamTrophyRecord { TournamentId = 6, TournamentName = "Blast", TeamId = 2, TeamName = "OneHit", Year = 2026, Month = 2, Reputation = 13, IsMajor = false, IsBigEvent = true },
+                new TeamTrophyRecord { TournamentId = 7, TournamentName = "EPL", TeamId = 2, TeamName = "OneHit", Year = 2027, Month = 9, Reputation = 13, IsMajor = false, IsBigEvent = true }
+            };
+
+            var eras = HistoryLogic.DetectTeamEras(trophies, windowMonths: 18);
+            AssertEqual(1, eras.Count, "Only Team 1 qualifies & overlapping spans merge into 1 era");
+            AssertEqual("DYNASTY", eras[0].TierLabel, "3 Majors + 2 Big Events = DYNASTY");
+            AssertEqual(3, eras[0].MajorsWon, "Dynasty counts all 3 Majors");
+            AssertEqual(2, eras[0].BigEventsWon, "Dynasty counts 2 Big Events");
+            Assert(eras[0].CorePlayers.Contains("p1") && eras[0].CorePlayers.Contains("p2"), "Core roster captured");
+        }
+
+        private static void TestHistoryHeadToHeadAndForm()
+        {
+            var matches = new List<H2HMatchInput>
+            {
+                new H2HMatchInput
+                {
+                    MatchId = 1, Team1Id = 10, Team2Id = 20, WinnerTeamId = 20,
+                    Team1MapsWon = 1, Team2MapsWon = 2, SortDateKey = 20260110, DateLabel = "2026-01-10",
+                    MapResults = new List<H2HMapResult>
+                    {
+                        new H2HMapResult { MapId = 1, MapName = "Mirage", WinnerTeamId = 10 },
+                        new H2HMapResult { MapId = 2, MapName = "Inferno", WinnerTeamId = 20 },
+                        new H2HMapResult { MapId = 3, MapName = "Nuke", WinnerTeamId = 20 }
+                    }
+                },
+                new H2HMatchInput
+                {
+                    MatchId = 2, Team1Id = 20, Team2Id = 10, WinnerTeamId = 10,
+                    Team1MapsWon = 0, Team2MapsWon = 2, SortDateKey = 20260215, DateLabel = "2026-02-15",
+                    MapResults = new List<H2HMapResult>
+                    {
+                        new H2HMapResult { MapId = 1, MapName = "Mirage", WinnerTeamId = 10 },
+                        new H2HMapResult { MapId = 2, MapName = "Inferno", WinnerTeamId = 10 }
+                    }
+                },
+                new H2HMatchInput
+                {
+                    MatchId = 3, Team1Id = 10, Team2Id = 20, WinnerTeamId = 10,
+                    Team1MapsWon = 2, Team2MapsWon = 0, SortDateKey = 20260320, DateLabel = "2026-03-20",
+                    MapResults = new List<H2HMapResult>
+                    {
+                        new H2HMapResult { MapId = 1, MapName = "Mirage", WinnerTeamId = 10 },
+                        new H2HMapResult { MapId = 4, MapName = "Anubis", WinnerTeamId = 10 }
+                    }
+                },
+                // Non-H2H match for form
+                new H2HMatchInput { MatchId = 4, Team1Id = 10, Team2Id = 99, WinnerTeamId = 99, SortDateKey = 20260401 },
+                new H2HMatchInput { MatchId = 5, Team1Id = 20, Team2Id = 88, WinnerTeamId = 20, SortDateKey = 20260402 }
+            };
+
+            var h2h = HistoryLogic.ComputeHeadToHead(10, 20, matches);
+            AssertEqual(3, h2h.SeriesPlayed, "3 H2H series");
+            AssertEqual(2, h2h.SeriesWins, "2 wins for team 10");
+            AssertEqual(1, h2h.SeriesLosses, "1 loss for team 10");
+            AssertEqual(5, h2h.MapsWon, "5 maps won");
+            AssertEqual(2, h2h.MapsLost, "2 maps lost");
+            AssertEqual(2, h2h.CurrentStreakCount, "W2 streak");
+            AssertEqual(4, h2h.MyRecentForm.Count, "4 recent matches for team 10");
+            AssertEqual(false, h2h.MyRecentForm.Last(), "Team 10 lost most recent match");
+            AssertEqual(true, h2h.OpponentRecentForm.Last(), "Team 20 won most recent match");
+            AssertEqual("Mirage", h2h.MapBreakdown[0].MapName, "Mirage is most-played H2H map");
+            AssertEqual(3, h2h.MapBreakdown[0].Wins, "Team 10 is 3-0 on Mirage vs Team 20");
+
+            var first = HistoryLogic.ComputeHeadToHead(10, 777, matches);
+            AssertEqual(0, first.SeriesPlayed, "No meetings = 0 series played");
+            AssertEqual(0, first.CurrentStreakCount, "No meetings = 0 streak");
+        }
+
+        private static void TestHistoryRetirementArchiveAndMerge()
+        {
+            var nobody = new PlayerHistoryEntry { PlayerId = 1, CareerMaps = 3 };
+            var regular = new PlayerHistoryEntry { PlayerId = 2, CareerMaps = 15 };
+            var trophySub = new PlayerHistoryEntry { PlayerId = 3, CareerMaps = 2, TotalTrophies = 1 };
+
+            Assert(!HistoryLogic.ShouldArchiveRetiredPlayer(nobody, 10), "3-map zero-award player skipped");
+            Assert(HistoryLogic.ShouldArchiveRetiredPlayer(regular, 10), "15-map retiree archived");
+            Assert(HistoryLogic.ShouldArchiveRetiredPlayer(trophySub, 10), "Trophy winner archived even with 2 maps");
+
+            var merged = HistoryLogic.MergeActiveAndRetired(
+                new[] { new PlayerHistoryEntry { PlayerId = 10, Name = "ActiveName", IsRetired = false } },
+                new[] { new PlayerHistoryEntry { PlayerId = 10, Name = "StaleRetired", IsRetired = true }, new PlayerHistoryEntry { PlayerId = 11, Name = "LegendRet", IsRetired = true } });
+            AssertEqual(2, merged.Count, "Deduplicated by PlayerId");
+            AssertEqual("ActiveName", merged.First(x => x.PlayerId == 10).Name, "Active entry takes precedence on ID collision");
+        }
+
+        private static void TestProRegenNamesUniquenessAndStyle()
+        {
+            var rng = new Random(42);
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var regions = (RegionFlavor[])Enum.GetValues(typeof(RegionFlavor));
+
+            for (int i = 0; i < 2500; i++)
+            {
+                var flavor = regions[i % regions.Length];
+                string name = RegenNameLogic.GenerateUniqueName(taken, flavor, rng);
+                Assert(!string.IsNullOrWhiteSpace(name), "Generated name non-empty");
+                Assert(name.Length >= 3 && name.Length <= 14, $"Name length 3..14 ({name})");
+                Assert(taken.Add(name), $"Name must be unique case-insensitively ({name})");
+
+                // Reject vanilla-style random uppercase/digit suffix spam (e.g., ShadowK7Q9)
+                if (name.Length >= 6)
+                {
+                    int trailingUpperOrDigit = 0;
+                    for (int c = name.Length - 1; c >= 0; c--)
+                    {
+                        if (char.IsUpper(name[c]) || char.IsDigit(name[c])) trailingUpperOrDigit++;
+                        else break;
+                    }
+                    bool isAllCapsTag = name.All(ch => !char.IsLetter(ch) || char.IsUpper(ch));
+                    Assert(isAllCapsTag || trailingUpperOrDigit <= 2, $"No ugly trailing random suffix spam ({name})");
+                }
+            }
+            AssertEqual(2500, taken.Count, "All 2,500 generated names unique");
+        }
+
+        private static void TestProRegenNamesRegionResolution()
+        {
+            AssertEqual(RegionFlavor.Nordic, RegenNameLogic.ResolveRegionFlavor("Denmark", "EU"), "Denmark -> Nordic");
+            AssertEqual(RegionFlavor.Nordic, RegenNameLogic.ResolveRegionFlavor("Finland", "EU"), "Finland -> Nordic");
+            AssertEqual(RegionFlavor.EasternEuCis, RegenNameLogic.ResolveRegionFlavor("Russia", "EU"), "Russia -> EasternEuCis");
+            AssertEqual(RegionFlavor.EasternEuCis, RegenNameLogic.ResolveRegionFlavor("Poland", "EU"), "Poland -> EasternEuCis");
+            AssertEqual(RegionFlavor.BrazilSouthAmerica, RegenNameLogic.ResolveRegionFlavor("Brazil", "Americas"), "Brazil -> BrazilSouthAmerica");
+            AssertEqual(RegionFlavor.NorthAmericaOceania, RegenNameLogic.ResolveRegionFlavor("Australia", "Asia"), "Australia -> NorthAmericaOceania");
+            AssertEqual(RegionFlavor.AsiaMena, RegenNameLogic.ResolveRegionFlavor("Mongolia", "Asia"), "Mongolia -> AsiaMena");
+            AssertEqual(RegionFlavor.WesternEu, RegenNameLogic.ResolveRegionFlavor("France", "EU"), "France -> WesternEu");
+            AssertEqual(RegionFlavor.WesternEu, RegenNameLogic.ResolveRegionFlavor("Unknownland", "EU"), "EU fallback -> WesternEu");
+            AssertEqual(RegionFlavor.Global, RegenNameLogic.ResolveRegionFlavor("", ""), "Empty -> Global");
+        }
+
+        private static void TestProRegenNamesCustomAndToggles()
+        {
+            var custom = RegenNameLogic.ParseCustomNamesText("# comment line\n  zyx_pro  \n\nKRAVEN # inline\nx\nThisHandleIsWayTooLongForCs\nkraven\n");
+            AssertEqual(2, custom.Count, "Parsed 2 valid unique custom handles");
+            AssertEqual("zyx_pro", custom[0], "Trimmed handle preserved");
+            AssertEqual("KRAVEN", custom[1], "Inline comment stripped");
+
+            var rng = new Random(123);
+            var opts = new RegenNameOptions
+            {
+                AllowSubtleLeet = false,
+                AllowShortCapsTags = false,
+                UseRegionalFlavor = false
+            };
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < 400; i++)
+            {
+                string name = RegenNameLogic.GenerateUniqueName(taken, RegionFlavor.Nordic, rng, opts);
+                Assert(!name.Any(ch => ch == '0' || ch == '3' || ch == '4'), $"AllowSubtleLeet=false avoided leet swaps ({name})");
+                Assert(!name.All(char.IsUpper), $"AllowShortCapsTags=false avoided ALL-CAPS tags ({name})");
+                taken.Add(name);
+            }
+        }
+
+        private static void TestPlayerToStaffIglCoach()
+        {
+            var igl = new PlayerRetirementProfile
+            {
+                Name = "karrigoat",
+                Age = 33,
+                Reputation = 16,
+                CareerMaps = 420,
+                MajorsWon = 2,
+                TotalTrophies = 12,
+                HallOfFameScore = 150f,
+                IsPrimaryIgl = true,
+                Leadership = 18f,
+                Overview = 16f,
+                Decisions = 15f,
+                Composure = 15f,
+                Teamwork = 16f,
+                Utility = 16f,
+                Consistency = 14f,
+                QuietPassion = 80f
+            };
+
+            float chance = PlayerToStaffLogic.ComputeConversionChance(igl, 1.0f, 15);
+            Assert(chance >= 0.70f && chance <= 0.88f, $"Legendary IGL conversion chance high & capped ({chance:F2})");
+
+            var plan = PlayerToStaffLogic.BuildConversionPlan(igl, new Random(7), 1.0f, 15);
+            AssertEqual(StaffRoleKind.HeadCoach, plan.PreferredRole, "Primary IGL picks HeadCoach");
+            AssertEqual(20, plan.RoleInterests[(int)StaffRoleKind.HeadCoach], "Preferred role interest is 20");
+            Assert(plan.Tactical >= 14 && plan.Motivation >= 13, $"Strong coach stats (tac={plan.Tactical}, mot={plan.Motivation})");
+            Assert(plan.TotalStaffPotential >= 45 && plan.TotalStaffPotential <= 120, $"Valid staff potential ({plan.TotalStaffPotential})");
+            AssertEqual("HEAD COACH", PlayerToStaffLogic.FormatRoleShort(plan.PreferredRole), "Short role label matches");
+        }
+
+        private static void TestPlayerToStaffEligibilityAndRoles()
+        {
+            var young = new PlayerRetirementProfile { Age = 21, CareerMaps = 80, Reputation = 12 };
+            var bench = new PlayerRetirementProfile { Age = 27, CareerMaps = 5, TotalTrophies = 0, Reputation = 6 };
+            AssertEqual(0f, PlayerToStaffLogic.ComputeConversionChance(young), "Under-23 blocked");
+            AssertEqual(0f, PlayerToStaffLogic.ComputeConversionChance(bench), "Low-maps zero-trophy blocked");
+
+            var analystCounts = 0;
+            var brain = new PlayerRetirementProfile
+            {
+                Age = 30, CareerMaps = 200, Reputation = 12,
+                IsPrimaryIgl = false, Leadership = 9f, Overview = 15f, Utility = 14f, Decisions = 13f
+            };
+            var rng = new Random(99);
+            for (int i = 0; i < 60; i++)
+            {
+                var r = PlayerToStaffLogic.PickPreferredRole(brain, rng, out _);
+                Assert(r == StaffRoleKind.Analyst || r == StaffRoleKind.AssistantCoach, $"High-brain non-IGL picks Analyst/Asst ({r})");
+                if (r == StaffRoleKind.Analyst) analystCounts++;
+            }
+            Assert(analystCounts > 20, $"Analyst chosen majority of the time ({analystCounts}/60)");
+
+            var people = new PlayerRetirementProfile
+            {
+                Age = 31, CareerMaps = 220, Reputation = 11,
+                Leadership = 10f, Overview = 10f, Utility = 10f, Decisions = 10f,
+                Composure = 15f, Teamwork = 15f
+            };
+            var pr = PlayerToStaffLogic.PickPreferredRole(people, rng, out _);
+            Assert(pr == StaffRoleKind.PerformanceCoach || pr == StaffRoleKind.HeadOfAcademy, $"High-people vet picks PerfCoach/Academy ({pr})");
+        }
+
+        private static void TestPlayerToStaffBoundsAcrossManyRolls()
+        {
+            var rng = new Random(2026);
+            for (int i = 0; i < 500; i++)
+            {
+                var p = new PlayerRetirementProfile
+                {
+                    Age = 23 + rng.Next(15),
+                    Reputation = 1 + rng.Next(20),
+                    CareerMaps = 15 + rng.Next(600),
+                    MajorsWon = rng.Next(4),
+                    TotalTrophies = rng.Next(15),
+                    HallOfFameScore = rng.Next(220),
+                    IsPrimaryIgl = rng.Next(5) == 0,
+                    IsSecondaryIgl = rng.Next(4) == 0,
+                    Leadership = 1 + rng.Next(20),
+                    Overview = 1 + rng.Next(20),
+                    Decisions = 1 + rng.Next(20),
+                    Composure = 1 + rng.Next(20),
+                    Teamwork = 1 + rng.Next(20),
+                    Utility = 1 + rng.Next(20),
+                    Consistency = 1 + rng.Next(20),
+                    QuietPassion = rng.Next(101)
+                };
+
+                var plan = PlayerToStaffLogic.BuildConversionPlan(p, rng, 1.0f, 15);
+                Assert(plan.StaffReputation >= 1 && plan.StaffReputation <= 18, "Rep in 1..18");
+                Assert(plan.TotalStaffPotential >= 45 && plan.TotalStaffPotential <= 120, "Potential in 45..120");
+                Assert(plan.Tactical >= 1 && plan.Tactical <= 20, "Tactical in 1..20");
+                Assert(plan.Mental >= 1 && plan.Mental <= 20, "Mental in 1..20");
+                Assert(plan.Discipline >= 1 && plan.Discipline <= 20, "Discipline in 1..20");
+                Assert(plan.Motivation >= 1 && plan.Motivation <= 20, "Motivation in 1..20");
+                Assert(plan.Youngsters >= 1 && plan.Youngsters <= 20, "Youngsters in 1..20");
+                Assert(plan.JudgingAbility >= 1 && plan.JudgingAbility <= 20, "JudgingAbility in 1..20");
+                Assert(plan.JudgingPotential >= 1 && plan.JudgingPotential <= 20, "JudgingPotential in 1..20");
+                AssertEqual(6, plan.RoleInterests.Length, "6 role interests");
+                AssertEqual(20, plan.RoleInterests[(int)plan.PreferredRole], "Preferred role interest is 20");
+            }
+        }
+
+        private static void TestPlayerTraitsEvaluationAndExclusions()
+        {
+            var star = new TraitPlayerProfile
+            {
+                PlayerId = 1, Reputation = 17, MajorsWon = 2, MajorOrBigMvps = 2,
+                Composure = 17f, Decisions = 16f, Overview = 15f, StressproneResilient = 17,
+                Pistols = 16f, Reactions = 16f, Movement = 15f, Aggression = 15f,
+                Flicks = 16f, SprayControl = 14f, Utility = 14f, DesireToAwp = 4,
+                Consistency = 16f, QuietPassion = 16, KindMean = 16
+            };
+
+            var starTraits = TraitLogic.EvaluateTraits(star, maxTraits: 3);
+            AssertEqual(3, starTraits.Count, "Respects MaxTraitsPerPlayer=3");
+            Assert(starTraits.Contains(TraitId.ArenaDemon), "Major MVP legend gets ArenaDemon");
+            Assert(starTraits.Contains(TraitId.ClutchMinister), "High composure/decisions/overview gets ClutchMinister");
+            Assert(!starTraits.Contains(TraitId.Onliner), "ArenaDemon excludes Onliner");
+            Assert(!starTraits.Contains(TraitId.BigMatchNerves), "ArenaDemon excludes BigMatchNerves");
+            Assert(!starTraits.Contains(TraitId.HotHeaded), "TiltProof excludes HotHeaded if selected");
+
+            var anchor = new TraitPlayerProfile
+            {
+                PlayerId = 2, Reputation = 10, SprayControl = 15f, Composure = 14f,
+                Utility = 15f, Aggression = 9f, Flicks = 15f, Reactions = 14f,
+                DesireToIgl = 13, Leadership = 15f, Teamwork = 15f
+            };
+            var anchorTraits = TraitLogic.EvaluateTraits(anchor, maxTraits: 4);
+            Assert(anchorTraits.Contains(TraitId.SiteAnchor), "Low-aggro high-utility defender gets SiteAnchor");
+            Assert(!anchorTraits.Contains(TraitId.EntrySpearhead), "SiteAnchor excludes EntrySpearhead");
+            Assert(anchorTraits.Contains(TraitId.CoIgl), "High leadership/teamwork secondary caller gets CoIgl");
+        }
+
+        private static void TestPlayerTraitsNegativeAutoCure()
+        {
+            var nervous = new TraitPlayerProfile
+            {
+                PlayerId = 10, Reputation = 12,
+                Composure = 8f, StressproneResilient = 7,
+                MajorsWon = 0, BigEventWins = 0, MajorOrBigMvps = 0
+            };
+
+            var beforeWin = TraitLogic.EvaluateTraits(nervous, maxTraits: 3);
+            Assert(beforeWin.Contains(TraitId.Onliner), "Zero-trophy nervous player gets Onliner");
+            Assert(beforeWin.Contains(TraitId.BigMatchNerves), "Zero-trophy nervous rep>=9 player gets BigMatchNerves");
+
+            nervous.BigEventWins = 1;
+            var afterWin = TraitLogic.EvaluateTraits(nervous, maxTraits: 3);
+            Assert(!afterWin.Contains(TraitId.Onliner), "Big Event win cures Onliner");
+            Assert(!afterWin.Contains(TraitId.BigMatchNerves), "Big Event win cures BigMatchNerves");
+        }
+
+        private static void TestPlayerTraitsMatchMultipliers()
+        {
+            var lanPlayoff = new TraitMatchContext { IsLan = true, IsPlayoffOrBigStage = true, IsPistolRound = false, IsEcoOrForceWeapon = false, BurnoutNormalized = 0.6f };
+            var online = new TraitMatchContext { IsLan = false, IsPlayoffOrBigStage = false, IsPistolRound = false };
+            var pistol = new TraitMatchContext { IsLan = true, IsPlayoffOrBigStage = false, IsPistolRound = true };
+            var eco = new TraitMatchContext { IsLan = true, IsPlayoffOrBigStage = false, IsPistolRound = false, IsEcoOrForceWeapon = true };
+
+            var demon = TraitLogic.ComputeRoundMultipliers(new[] { TraitId.ArenaDemon }, lanPlayoff, 1.0f);
+            Assert(Math.Abs(demon.AimMult - 1.05f) < 0.001f && Math.Abs(demon.ComposureMult - 1.06f) < 0.001f, "ArenaDemon buffs LAN playoffs");
+
+            var onlinerOnline = TraitLogic.ComputeRoundMultipliers(new[] { TraitId.Onliner }, online, 1.0f);
+            var onlinerLan = TraitLogic.ComputeRoundMultipliers(new[] { TraitId.Onliner }, lanPlayoff, 1.0f);
+            Assert(onlinerOnline.AimMult > 1.04f && onlinerLan.AimMult < 0.97f, "Onliner buffs online and dips on LAN stage");
+
+            var pistolM = TraitLogic.ComputeRoundMultipliers(new[] { TraitId.PistolSpecialist }, pistol, 1.0f);
+            Assert(pistolM.PistolMult > 1.07f && pistolM.ReactionsMult > 1.04f, "PistolSpecialist buffs pistol rounds");
+
+            var ecoM = TraitLogic.ComputeRoundMultipliers(new[] { TraitId.EcoCobra }, eco, 1.0f);
+            Assert(ecoM.EcoWeaponMult > 1.06f && ecoM.AimMult > 1.03f, "EcoCobra buffs eco/force rounds");
+
+            var iron = TraitLogic.ComputeRoundMultipliers(new[] { TraitId.Ironman }, lanPlayoff, 1.0f);
+            Assert(iron.BurnoutRecoveryBonus > 0.02f && iron.BurnoutRecoveryBonus <= 0.08f, "Ironman offsets high burnout");
+
+            // Clamp guard even at strength=2.0 with stacked buffs
+            var stacked = TraitLogic.ComputeRoundMultipliers(new[] { TraitId.ArenaDemon, TraitId.PistolSpecialist, TraitId.EntrySpearhead },
+                new TraitMatchContext { IsLan = true, IsPlayoffOrBigStage = true, IsPistolRound = true, IsAttacking = true }, 2.0f);
+            Assert(stacked.AimMult <= 1.14f && stacked.ReactionsMult <= 1.14f, "Multipliers clamped safely <= 1.14");
+        }
+
+        private static void TestPlayerTraitsMoodAndClutch()
+        {
+            float tiltNeg = TraitLogic.AdjustRoundMoodDelta(new[] { TraitId.TiltProof }, -10f, 1.0f);
+            float tiltPos = TraitLogic.AdjustRoundMoodDelta(new[] { TraitId.TiltProof }, 10f, 1.0f);
+            Assert(Math.Abs(tiltNeg - (-5.5f)) < 0.01f, $"TiltProof dampens negative mood ({tiltNeg})");
+            Assert(Math.Abs(tiltPos - 10f) < 0.01f, "TiltProof leaves positive mood untouched");
+
+            float hotNeg = TraitLogic.AdjustRoundMoodDelta(new[] { TraitId.HotHeaded }, -10f, 1.0f);
+            float hotPos = TraitLogic.AdjustRoundMoodDelta(new[] { TraitId.HotHeaded }, 10f, 1.0f);
+            Assert(Math.Abs(hotNeg - (-13f)) < 0.01f && Math.Abs(hotPos - 12.5f) < 0.01f, "HotHeaded amplifies both directions");
+
+            Assert(Math.Abs(TraitLogic.ComputeClutchSkillBoost(new[] { TraitId.ClutchMinister }, 1.0f) - 1.07f) < 0.001f, "ClutchMinister gives 1.07x");
+            Assert(Math.Abs(TraitLogic.ComputeClutchSkillBoost(new[] { TraitId.Ironman }, 1.0f) - 1.0f) < 0.001f, "Non-clutcher gives 1.0x");
+        }
+
+        private static void TestIgsEmailFormatting()
+        {
+            var winOutcome = new IgsOutcome
+            {
+                GrandSlamWon = true,
+                CompletedSeasonNumber = 2,
+                GrandSlamWinnerName = "Vitality",
+                GrandSlamPrize = 1000000,
+                WinningEventNames = new List<string> { "IEM Katowice", "IEM Cologne", "IEM Dallas", "IEM Krakow" }
+            };
+
+            var (userSubj, userParas) = IgsLogic.BuildGrandSlamEmailContent(winOutcome, 3, isUserTeam: true);
+            Assert(userSubj.Contains("SEASON 2") && userSubj.Contains("Vitality") && userSubj.Contains("1,000,000"), $"Grand Slam subject clean ({userSubj})");
+            AssertEqual(3, userParas.Count, "3 Grand Slam paragraphs");
+            Assert(userParas[0].StartsWith("Congratulations!"), "User team gets congratulatory opener");
+            Assert(userParas[1].Contains("IEM Katowice") && userParas[1].Contains("IEM Krakow"), "Qualifying titles listed");
+            Assert(userParas[2].Contains("Season 3"), "Mentions next season opening");
+
+            var (_, aiParas) = IgsLogic.BuildGrandSlamEmailContent(winOutcome, 3, isUserTeam: false);
+            Assert(aiParas[0].StartsWith("Official Circuit Announcement:"), "AI winner gets circuit announcement");
+
+            var spOutcome = new IgsOutcome
+            {
+                SpoilerBonusTriggered = true,
+                SpoilerTeamName = "MOUZ",
+                StoppedTeamName = "FaZe",
+                SpoilerBonusPrize = 100000
+            };
+            var (spSubj, spParas) = IgsLogic.BuildSpoilerEmailContent(spOutcome, "IEM Cologne", isUserTeam: true);
+            Assert(spSubj.Contains("MOUZ") && spSubj.Contains("FaZe") && spSubj.Contains("100,000"), $"Spoiler subject clean ({spSubj})");
+            Assert(spParas[0].Contains("IEM Cologne") && spParas[0].Contains("Giant-Killer Alert!"), "Spoiler body references event & user alert");
+        }
+
+        private static void TestModSettingsLabelAndFiltering()
+        {
+            AssertEqual("Enable IGS Emails", ModSettingsLogic.FormatSettingLabel("EnableIgsEmails"), "IGS acronym preserved");
+            AssertEqual("Show Match Prep H2H", ModSettingsLogic.FormatSettingLabel("ShowMatchPrepH2H"), "H2H acronym preserved");
+            AssertEqual("Enable MR15 Mode", ModSettingsLogic.FormatSettingLabel("EnableMr15Mode"), "MR15 acronym preserved");
+            AssertEqual("Enable 2D Fix", ModSettingsLogic.FormatSettingLabel("Enable2DFix"), "2D acronym preserved");
+
+            Assert(ModSettingsLogic.GetPluginDisplayOrder("com.csmanager.tournamentexpansion") < ModSettingsLogic.GetPluginDisplayOrder("com.csmanager.modsettingstab"), "Suite ordered deterministically");
+            AssertEqual(999, ModSettingsLogic.GetPluginDisplayOrder("com.other.plugin"), "Unknown plugin falls back to 999");
+
+            var dbg = new ModSettingDescriptor { PluginName = "Player Traits", Section = "Debug", Key = "VerboseLogging", DisplayLabel = "Verbose Logging", IsDebug = true };
+            var feat = new ModSettingDescriptor { PluginName = "Player Traits", Section = "General", Key = "ShowProfileBadges", DisplayLabel = "Show Profile Badges", Description = "Render pills on player page" };
+
+            Assert(!ModSettingsLogic.MatchesFilter(dbg, "", showDebug: false), "Debug hidden when showDebug=false");
+            Assert(ModSettingsLogic.MatchesFilter(dbg, "verbose", showDebug: true), "Debug shown when showDebug=true");
+            Assert(ModSettingsLogic.MatchesFilter(feat, "pills", showDebug: false), "Searches description text");
+            Assert(!ModSettingsLogic.MatchesFilter(feat, "nonexistent", showDebug: false), "Non-matching query excluded");
+        }
+
+        private static void TestModSettingsNumericSteps()
+        {
+            AssertEqual(4, ModSettingsLogic.StepIntValue(3, 1), "Int +1");
+            AssertEqual(2, ModSettingsLogic.StepIntValue(3, -1), "Int -1");
+            Assert(Math.Abs(ModSettingsLogic.StepFloatValue(0.1f, 0.2f) - 0.3f) < 0.0001f, "Float rounded cleanly");
+            Assert(Math.Abs(ModSettingsLogic.ChooseFloatStep(1.0f) - 0.1f) < 0.0001f, "Small float step 0.1");
+            Assert(Math.Abs(ModSettingsLogic.ChooseFloatStep(10.0f) - 0.5f) < 0.0001f, "Medium float step 0.5");
+            Assert(Math.Abs(ModSettingsLogic.ChooseFloatStep(50.0f) - 1.0f) < 0.0001f, "Large float step 1.0");
+        }
+
+        private static void TestSchedulerProtections()
+        {
+            var cfg = new SmartSchedulerSettings();
+            var majorCtx = new AiSkipContext { IsMajor = true, AvgRosterBurnout = 95f, UpcomingEventCount = 6, TournamentReputation = 15, RemainingCandidates = 40, SlotsNeeded = 8 };
+            var rep15Ctx = new AiSkipContext { IsMajor = false, AvgRosterBurnout = 95f, UpcomingEventCount = 6, TournamentReputation = 15, RemainingCandidates = 40, SlotsNeeded = 8 };
+            var lowPoolCtx = new AiSkipContext { IsMajor = false, AvgRosterBurnout = 95f, UpcomingEventCount = 6, TournamentReputation = 12, RemainingCandidates = 12, SlotsNeeded = 8 };
+            var freshCtx = new AiSkipContext { IsMajor = false, AvgRosterBurnout = 15f, UpcomingEventCount = 1, TournamentReputation = 12, RemainingCandidates = 40, SlotsNeeded = 8 };
+
+            AssertEqual(0f, SmartSchedulerLogic.ComputeSkipProbability(majorCtx, cfg), "Majors never skipped");
+            AssertEqual(0f, SmartSchedulerLogic.ComputeSkipProbability(rep15Ctx, cfg), "Rep 15+ never skipped");
+            AssertEqual(0f, SmartSchedulerLogic.ComputeSkipProbability(lowPoolCtx, cfg), "Minimum candidate floor prevents underfill");
+            AssertEqual(0f, SmartSchedulerLogic.ComputeSkipProbability(freshCtx, cfg), "Fresh team does not skip");
+        }
+
+        private static void TestSchedulerBurnoutScaling()
+        {
+            var cfg = new SmartSchedulerSettings { MinBurnoutToSkip = 35f, MaxUpcomingEvents = 3, Aggressiveness = 1.0f };
+            var tier1 = new AiSkipContext { AvgRosterBurnout = 65f, UpcomingEventCount = 4, TournamentReputation = 14, RemainingCandidates = 50, SlotsNeeded = 8 };
+            var tier2 = new AiSkipContext { AvgRosterBurnout = 65f, UpcomingEventCount = 4, TournamentReputation = 12, RemainingCandidates = 50, SlotsNeeded = 8 };
+
+            float p1 = SmartSchedulerLogic.ComputeSkipProbability(tier1, cfg);
+            float p2 = SmartSchedulerLogic.ComputeSkipProbability(tier2, cfg);
+            Assert(p1 > 0f && p2 > p1, $"Skips lower-tier ({p2:F2}) more readily than T1 ({p1:F2})");
+            Assert(p2 <= 0.85f, $"Skip probability capped <= 0.85 ({p2:F2})");
+        }
+
+        private static void TestRetrainingSpeedAndCompletion()
+        {
+            var youngA = new RetrainingAssignment { PlayerId = 1, TargetType = RetrainingTargetType.Igl, Progress = 0f };
+            var oldA = new RetrainingAssignment { PlayerId = 2, TargetType = RetrainingTargetType.Igl, Progress = 0f };
+
+            var ry = RetrainingLogic.AdvanceWeeklyTick(youngA, playerAge: 19, decisions: 16f, teamwork: 16f, speedMultiplier: 1.0f, baseBurnoutCost: 0.015f);
+            var ro = RetrainingLogic.AdvanceWeeklyTick(oldA, playerAge: 32, decisions: 10f, teamwork: 10f, speedMultiplier: 1.0f, baseBurnoutCost: 0.015f);
+
+            Assert(ry.DeltaProgress > ro.DeltaProgress, $"Young high-IQ ({ry.DeltaProgress}) faster than veteran ({ro.DeltaProgress})");
+            Assert(Math.Abs(ry.BurnoutDelta - 0.015f) < 0.0001f, "Burnout delta preserved");
+
+            int safety = 0;
+            while (!youngA.Progress.Equals(100f) && safety < 40)
+            {
+                RetrainingLogic.AdvanceWeeklyTick(youngA, 19, 16f, 16f, 1.0f, 0.015f);
+                safety++;
+            }
+            AssertEqual(100f, youngA.Progress, "Reaches 100% completion cleanly");
+        }
+
+        private static void TestRetrainingPositionLabels()
+        {
+            AssertEqual("IGL", RetrainingLogic.GetTargetLabel(RetrainingTargetType.Igl), "IGL label");
+            AssertEqual("Sniper", RetrainingLogic.GetTargetLabel(RetrainingTargetType.Sniper), "Sniper label");
+            for (int i = 0; i <= 8; i++)
+            {
+                string lbl = RetrainingLogic.GetPositionLabel(i);
+                Assert(!string.IsNullOrWhiteSpace(lbl) && !lbl.StartsWith("Position #"), $"Real position label for {i}: {lbl}");
+            }
+        }
+
+        private static void TestRivalryHeatAndTiers()
+        {
+            var empty = RivalryLogic.EvaluateRivalry(1, 2, null, null);
+            AssertEqual(RivalryTier.None, empty.Tier, "No history = None");
+
+            var matches = new List<RivalryMatchSample>
+            {
+                new RivalryMatchSample { Team1Id = 1, Team2Id = 2, WinnerTeamId = 1, IsPlayoff = true, IsMajor = true, IsFinal = true },
+                new RivalryMatchSample { Team1Id = 2, Team2Id = 1, WinnerTeamId = 2, IsPlayoff = true, IsMajor = true, IsFinal = false },
+                new RivalryMatchSample { Team1Id = 1, Team2Id = 2, WinnerTeamId = 1, IsPlayoff = true, IsMajor = false, IsFinal = false },
+                new RivalryMatchSample { Team1Id = 2, Team2Id = 1, WinnerTeamId = 2, IsPlayoff = false, IsMajor = false, IsFinal = false }
+            };
+            var transfers = new List<RivalryTransferSample>
+            {
+                new RivalryTransferSample { FromTeamId = 1, ToTeamId = 2, PlayerName = "StarPoach", Fee = 500000 }
+            };
+
+            var rep = RivalryLogic.EvaluateRivalry(1, 2, matches, transfers);
+            AssertEqual(RivalryTier.BloodFeud, rep.Tier, $"Major final + playoffs + poach = BLOOD FEUD (heat={rep.HeatScore})");
+            Assert(rep.StorylineSummary.Contains("StarPoach") && rep.StorylineSummary.Contains("Grand Final"), "Storyline includes key drama");
+        }
+
+        private static void TestRivalryDerbyBoost()
+        {
+            AssertEqual(1.0f, RivalryLogic.ComputeDerbySkillBoost(RivalryTier.None, 1.0f), "None = 1.0x");
+            AssertEqual(1.0f, RivalryLogic.ComputeDerbySkillBoost(RivalryTier.HeatingUp, 1.0f), "HeatingUp = 1.0x");
+            Assert(RivalryLogic.ComputeDerbySkillBoost(RivalryTier.BloodFeud, 1.0f) > RivalryLogic.ComputeDerbySkillBoost(RivalryTier.Rivalry, 1.0f), "Higher tier gives stronger boost");
+            Assert(RivalryLogic.ComputeDerbySkillBoost(RivalryTier.BloodFeud, 2.0f) <= 1.06f, "Derby boost safely capped <= 1.06x");
+        }
+
+        private static void TestEconomyFacilityScaling()
+        {
+            var cfg = new EconomySettings { BrandingCostMultiplier = 0.60f, AcademyCostMultiplier = 0.65f, PracticeFacilityCostMultiplier = 0.85f, SoftenTopTierCurve = true };
+            int b9 = EconomyLogic.ScaleFacilityCost(260000, FacilityCategory.Branding, 9, cfg);
+            int a4 = EconomyLogic.ScaleFacilityCost(110000, FacilityCategory.Academy, 4, cfg);
+            int p3 = EconomyLogic.ScaleFacilityCost(40000, FacilityCategory.Practice, 3, cfg);
+
+            Assert(b9 >= 120000 && b9 <= 156000, $"Branding Lv9 $260k scaled cleanly ({b9})");
+            Assert(a4 >= 60000 && a4 <= 72000, $"Academy Lv4 $110k scaled cleanly ({a4})");
+            AssertEqual(34000, p3, "Practice $40k * 0.85 = $34k");
+        }
+
+        private static void TestEconomyZeroAndRounding()
+        {
+            var cfg = new EconomySettings();
+            AssertEqual(0, EconomyLogic.ScaleFacilityCost(0, FacilityCategory.Branding, 5, cfg), "Zero cost stays zero");
+            int small = EconomyLogic.ScaleFacilityCost(555, FacilityCategory.Practice, 1, cfg);
+            AssertEqual(0, small % 100, $"Small cost rounded to $100 ({small})");
+            int big = EconomyLogic.ScaleFacilityCost(12345, FacilityCategory.Academy, 2, cfg);
+            AssertEqual(0, big % 500, $"Large cost rounded to $500 ({big})");
+        }
+
+        private static void TestEconomySalaryCurveRealism()
+        {
+            var cfg = new SalaryRebalanceSettings();
+            var t2 = EconomyLogic.ComputeRebalancedPlayerSalary(new SalaryRebalanceInput
+            {
+                PracticalSkillTotal = 140, PotentialTotal = 155, Age = 25, AveragePeakAge = 24f,
+                Reputation = 10, LoyalMercenary = 10, TeamFinancialStrength = 12, HasTeam = true
+            }, cfg);
+            var t15 = EconomyLogic.ComputeRebalancedPlayerSalary(new SalaryRebalanceInput
+            {
+                PracticalSkillTotal = 175, PotentialTotal = 185, Age = 24, AveragePeakAge = 24f,
+                Reputation = 12, LoyalMercenary = 10, TeamFinancialStrength = 14, HasTeam = true
+            }, cfg);
+            var star = EconomyLogic.ComputeRebalancedPlayerSalary(new SalaryRebalanceInput
+            {
+                PracticalSkillTotal = 255, PotentialTotal = 265, Age = 24, AveragePeakAge = 24f,
+                Reputation = 18, LoyalMercenary = 11, TeamFinancialStrength = 18, HasTeam = true
+            }, cfg);
+            var semiPro = EconomyLogic.ComputeRebalancedPlayerSalary(new SalaryRebalanceInput
+            {
+                PracticalSkillTotal = 140, PotentialTotal = 155, Age = 25, AveragePeakAge = 24f,
+                Reputation = 10, LoyalMercenary = 10, TeamFinancialStrength = 12, HasTeam = true, IsSemiPro = true
+            }, cfg);
+
+            Assert(t2 >= 40000 && t2 <= 115000, $"T2 1-star salary realistic ({t2})");
+            Assert(t15 >= 95000 && t15 <= 210000, $"T1.5 2-star salary realistic ({t15})");
+            Assert(star >= 340000 && star <= 750000, $"Superstar salary realistic ({star})");
+            Assert(semiPro < t2 * 0.45f, $"Semi-pro scaled down ({semiPro} vs {t2})");
+        }
+
+        private static void TestEconomySalaryOverpayRatchetFixAndStaff()
+        {
+            var cfg = new SalaryRebalanceSettings { ExistingOverpayRetention = 0.20f };
+            var baseFair = EconomyLogic.ComputeRebalancedPlayerSalary(new SalaryRebalanceInput
+            {
+                PracticalSkillTotal = 140, PotentialTotal = 145, Age = 26, AveragePeakAge = 24f,
+                Reputation = 10, LoyalMercenary = 10, TeamFinancialStrength = 12, HasTeam = true,
+                ExistingYearlySalary = 0
+            }, cfg);
+            var washedLegacy = EconomyLogic.ComputeRebalancedPlayerSalary(new SalaryRebalanceInput
+            {
+                PracticalSkillTotal = 140, PotentialTotal = 145, Age = 26, AveragePeakAge = 24f,
+                Reputation = 10, LoyalMercenary = 10, TeamFinancialStrength = 12, HasTeam = true,
+                ExistingYearlySalary = 750000
+            }, cfg);
+
+            Assert(washedLegacy <= (int)(baseFair * 1.26f), $"Legacy $750k capped near fair value ({washedLegacy} vs fair {baseFair})");
+            Assert(washedLegacy < 130000, $"Drops dramatically from $750k ({washedLegacy})");
+
+            int staff = EconomyLogic.ScaleStaffSalary(200000, 0.75f);
+            AssertEqual(150000, staff, "Staff $200k * 0.75 = $150k");
+        }
+
+        private static void TestStaffCoachSackCurveAndHoneymoon()
+        {
+            float c00 = StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.00f, 18);
+            float c10 = StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.10f, 18);
+            float c19 = StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.19f, 18);
+            float c25 = StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.25f, 18);
+            float c34 = StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.34f, 18);
+            float c35 = StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.35f, 18);
+
+            Assert(c00 > c10 && c10 > c19 && c19 > c25 && c25 > c34, $"Monotonic decreasing sack odds ({c00:F4} > {c10:F4} > {c19:F4} > {c25:F4} > {c34:F4})");
+            AssertEqual(0f, c35, "Safe at jobSecurity >= 0.35");
+
+            // Honeymoon protection
+            AssertEqual(0f, StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.00f, 0), "0% at month 0");
+            AssertEqual(0f, StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.01f, 3), "0% at month 3");
+            AssertEqual(0f, StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.15f, 5), "0% at month 5 unless catastrophic");
+            Assert(StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.05f, 5) > 0f, "Small catastrophic chance at month 5 with js=0.05");
+
+            // Half-rate ramp during months 6-11 vs 12+
+            float ramp = StaffStabilityLogic.ComputeCoachSackWeeklyChance(0.10f, 8);
+            Assert(Math.Abs(ramp - c10 * 0.5f) < 0.0001f, $"Month 6-11 uses half sack rate ({ramp:F4} vs {c10 * 0.5f:F4})");
+        }
+
+        private static void TestStaffRoleSkillAverageAllRoles()
+        {
+            float hc = StaffStabilityLogic.GetRoleSkillAverage(StaffStabilityLogic.RoleKind.HeadCoach, 15, 10, 12, 13, 10, 2, 2);
+            float ac = StaffStabilityLogic.GetRoleSkillAverage(StaffStabilityLogic.RoleKind.AssistantCoach, 15, 10, 12, 13, 10, 2, 2);
+            float hoa = StaffStabilityLogic.GetRoleSkillAverage(StaffStabilityLogic.RoleKind.HeadOfAcademy, 15, 10, 12, 13, 10, 2, 2);
+            float an = StaffStabilityLogic.GetRoleSkillAverage(StaffStabilityLogic.RoleKind.Analyst, 15, 1, 12, 1, 9, 1, 1);
+            float pc = StaffStabilityLogic.GetRoleSkillAverage(StaffStabilityLogic.RoleKind.PerformanceCoach, 1, 12, 1, 15, 9, 1, 1);
+            float sc = StaffStabilityLogic.GetRoleSkillAverage(StaffStabilityLogic.RoleKind.Scout, 1, 1, 1, 1, 1, 14, 18);
+
+            Assert(Math.Abs(hc - 12f) < 0.001f, $"HC avg=12 (got {hc})");
+            Assert(Math.Abs(ac - 12f) < 0.001f, $"AC avg=12 (got {ac})");
+            Assert(Math.Abs(hoa - 12f) < 0.001f, $"HeadOfAcademy non-zero avg=12 (got {hoa})");
+            Assert(Math.Abs(an - 12f) < 0.001f, $"Analyst avg=12 (got {an})");
+            Assert(Math.Abs(pc - 12f) < 0.001f, $"PerfCoach avg=12 (got {pc})");
+            Assert(Math.Abs(sc - 16f) < 0.001f, $"Scout avg=16 (got {sc})");
+        }
+
+        private static void TestStaffReleaseQualificationAndTenure()
+        {
+            Assert(!StaffStabilityLogic.ShouldAiConsiderReleasingSupportStaff(12, 5, 16, 4.0f), "Protected under 18 months");
+            Assert(!StaffStabilityLogic.ShouldAiConsiderReleasingSupportStaff(24, 14, 15, 13.0f), "Qualified long-tenured staff kept");
+            Assert(StaffStabilityLogic.ShouldAiConsiderReleasingSupportStaff(24, 10, 16, 12.0f), "Rep gap >= 5 eligible");
+            Assert(StaffStabilityLogic.ShouldAiConsiderReleasingSupportStaff(24, 13, 15, 9.0f), "Top team with sub-10.5 skill eligible");
+            Assert(StaffStabilityLogic.ShouldAiConsiderReleasingSupportStaff(24, 9, 10, 6.5f), "Mid team with sub-7.5 skill eligible");
+            Assert(StaffStabilityLogic.ShouldAiConsiderReleasingSupportStaff(24, 6, 6, 4.5f), "Sub-5.0 skill eligible everywhere");
+        }
+
+        private static void TestStaffHuntReplacementRules()
+        {
+            Assert(StaffStabilityLogic.ShouldAiHuntReplacementForFilledRole(2, true, true, false, 0.99f), "Retiring incumbent triggers hunt immediately");
+            Assert(StaffStabilityLogic.ShouldAiHuntReplacementForFilledRole(2, false, false, true, 0.99f), "Expiring incumbent triggers hunt immediately");
+            Assert(!StaffStabilityLogic.ShouldAiHuntReplacementForFilledRole(17, true, false, false, 0.0f), "HC protected < 18m");
+            Assert(!StaffStabilityLogic.ShouldAiHuntReplacementForFilledRole(11, false, false, false, 0.0f), "Support protected < 12m");
+            Assert(StaffStabilityLogic.ShouldAiHuntReplacementForFilledRole(18, true, false, false, 0.00025f), "HC eligible at 18m when roll <= 0.00025");
+            Assert(!StaffStabilityLogic.ShouldAiHuntReplacementForFilledRole(24, true, false, false, 0.00026f), "Roll > 0.00025 rejected");
+        }
+
+        private static void TestStaffPoachingGuard()
+        {
+            Assert(StaffStabilityLogic.CanAiPoachEmployedStaff(1, 12, 12, isFixedContract: false, contractExpiringSoon: false), "Non-fixed/free agent always signable");
+            Assert(StaffStabilityLogic.CanAiPoachEmployedStaff(4, 12, 12, isFixedContract: true, contractExpiringSoon: true), "Expiring fixed contract always signable");
+            Assert(!StaffStabilityLogic.CanAiPoachEmployedStaff(8, 12, 12, isFixedContract: true, contractExpiringSoon: false), "Lateral poach blocked at 8m");
+            Assert(!StaffStabilityLogic.CanAiPoachEmployedStaff(17, 14, 12, isFixedContract: true, contractExpiringSoon: false), "Small step-up blocked at 17m");
+            Assert(StaffStabilityLogic.CanAiPoachEmployedStaff(10, 16, 12, isFixedContract: true, contractExpiringSoon: false), "+4 rep step-up allowed at 10m");
+            Assert(StaffStabilityLogic.CanAiPoachEmployedStaff(18, 12, 12, isFixedContract: true, contractExpiringSoon: false), "Any poach allowed at 18m+");
+        }
+
+        private static void TestStaffUpgradeGate()
+        {
+            Assert(!StaffStabilityLogic.IsClearStaffUpgrade(12.0f, 6, 11.0f, 6, isHeadCoach: false), "Lateral +1.0 rejected for support");
+            Assert(StaffStabilityLogic.IsClearStaffUpgrade(13.0f, 6, 11.0f, 6, isHeadCoach: false), "+2.0 clear upgrade approved for support");
+            Assert(!StaffStabilityLogic.IsClearStaffUpgrade(13.0f, 6, 11.0f, 6, isHeadCoach: true), "+2.0 insufficient for HC");
+            Assert(StaffStabilityLogic.IsClearStaffUpgrade(13.5f, 6, 11.0f, 6, isHeadCoach: true), "+2.5 clear upgrade approved for HC");
+            Assert(StaffStabilityLogic.IsClearStaffUpgrade(12.8f, 8, 11.0f, 6, isHeadCoach: true), "Near-upgrade (+1.8) with +2 potential approved for HC");
+        }
+
+        private static void TestStaffCandidateScoring()
+        {
+            float skilled = StaffStabilityLogic.ComputeStaffCandidateScore(16f, 8, 15, 10, 14, 14, isFreeAgentOrNonFixed: true, isPeerOrBetterTeamPoach: false, isProfileApplying: false);
+            float weakHighDesire = StaffStabilityLogic.ComputeStaffCandidateScore(8f, 4, 20, 10, 14, 14, isFreeAgentOrNonFixed: true, isPeerOrBetterTeamPoach: false, isProfileApplying: false);
+            Assert(skilled > weakHighDesire + 15f, $"Skill outweighs roleInterest ({skilled:F1} vs {weakHighDesire:F1})");
+
+            float freeAgent = StaffStabilityLogic.ComputeStaffCandidateScore(13f, 6, 15, 10, 14, 14, isFreeAgentOrNonFixed: true, isPeerOrBetterTeamPoach: false, isProfileApplying: false);
+            float weakerClubEmployed = StaffStabilityLogic.ComputeStaffCandidateScore(13f, 6, 15, 10, 14, 14, isFreeAgentOrNonFixed: false, isPeerOrBetterTeamPoach: false, isProfileApplying: false);
+            float peerClubEmployed = StaffStabilityLogic.ComputeStaffCandidateScore(13f, 6, 15, 10, 14, 14, isFreeAgentOrNonFixed: false, isPeerOrBetterTeamPoach: true, isProfileApplying: false);
+            Assert(freeAgent > weakerClubEmployed && weakerClubEmployed > peerClubEmployed, $"FA ({freeAgent:F1}) > lower-club poach ({weakerClubEmployed:F1}) > peer poach ({peerClubEmployed:F1})");
+
+            AssertEqual(3, StaffStabilityLogic.MonthsUntilDate(2026, 11, 2027, 2), "MonthsUntilDate crosses year boundary");
+        }
+
+        private static void TestObserverTargetDates()
+        {
+            var d1 = GodModeObserver.Core.ObserverLogic.ComputeTargetDate(2027, 8, 28, GodModeObserver.Core.SimTargetKind.Days, 7);
+            AssertEqual((2027, 9, 4), d1, "+7 days across Aug->Sep");
+
+            var eom = GodModeObserver.Core.ObserverLogic.ComputeTargetDate(2027, 12, 15, GodModeObserver.Core.SimTargetKind.EndOfMonth);
+            AssertEqual((2028, 1, 1), eom, "EndOfMonth Dec -> Jan 1 next year");
+
+            var spring = GodModeObserver.Core.ObserverLogic.ComputeTargetDate(2027, 4, 10, GodModeObserver.Core.SimTargetKind.EndOfSeason);
+            AssertEqual((2027, 7, 1), spring, "Spring EndOfSeason -> Jul 1");
+
+            var fall = GodModeObserver.Core.ObserverLogic.ComputeTargetDate(2027, 9, 10, GodModeObserver.Core.SimTargetKind.EndOfSeason);
+            AssertEqual((2028, 1, 1), fall, "Fall EndOfSeason -> Jan 1 next year");
+
+            var leap = GodModeObserver.Core.ObserverLogic.ComputeTargetDate(2028, 2, 29, GodModeObserver.Core.SimTargetKind.NextYear);
+            AssertEqual((2029, 2, 28), leap, "Leap day +1 year clamps to Feb 28");
+
+            Assert(GodModeObserver.Core.ObserverLogic.IsDateReached(2028, 1, 1, 2028, 1, 1), "Exact target date reached");
+            Assert(!GodModeObserver.Core.ObserverLogic.IsDateReached(2027, 12, 31, 2028, 1, 1), "Day before target not reached");
+            Assert(!GodModeObserver.Core.ObserverLogic.IsDateReached(2028, 5, 1, 0, 0, 0), "Unset target never reached");
+        }
+
+        private static void TestObserverPausePriorities()
+        {
+            var ctx = new GodModeObserver.Core.PauseCheckContext
+            {
+                CurrentYear = 2027, CurrentMonth = 12, CurrentDay = 30,
+                TargetYear = 2027, TargetMonth = 12, TargetDay = 30,
+                TargetKind = GodModeObserver.Core.SimTargetKind.SpecificMatch,
+                HasTargetMatchToday = true,
+                HasMajorMatchToday = true,
+                HasMajorFinalToday = true,
+                HasBigEventFinalToday = true,
+                HasFollowedTeamMatchToday = true,
+                PauseOnMajorFinal = true,
+                PauseOnBigEventFinal = true,
+                PauseOnFollowedTeamMatch = true,
+                PauseOnTop20Reveal = true,
+                FeaturedMatchLabel = "MOUZ vs Vitality"
+            };
+            Assert(GodModeObserver.Core.ObserverLogic.EvaluatePauseReason(ctx).StartsWith("Target match ready:"), "SpecificMatch wins priority");
+
+            ctx.TargetKind = GodModeObserver.Core.SimTargetKind.NextMajor;
+            AssertEqual("Major started!", GodModeObserver.Core.ObserverLogic.EvaluatePauseReason(ctx), "NextMajor wins over finals");
+
+            ctx.TargetKind = GodModeObserver.Core.SimTargetKind.Days;
+            Assert(GodModeObserver.Core.ObserverLogic.EvaluatePauseReason(ctx).StartsWith("Major Grand Final:"), "MajorFinal wins over BigEvent/Followed/Top20");
+
+            ctx.HasMajorFinalToday = false;
+            Assert(GodModeObserver.Core.ObserverLogic.EvaluatePauseReason(ctx).StartsWith("Big Event Final:"), "BigEventFinal wins over Followed/Top20");
+
+            ctx.HasBigEventFinalToday = false;
+            Assert(GodModeObserver.Core.ObserverLogic.EvaluatePauseReason(ctx).StartsWith("Followed team match:"), "FollowedTeam wins over Top20");
+
+            ctx.HasFollowedTeamMatchToday = false;
+            AssertEqual("HLTV Top 20 Awards Day!", GodModeObserver.Core.ObserverLogic.EvaluatePauseReason(ctx), "Top20 wins over target date");
+
+            ctx.PauseOnTop20Reveal = false;
+            Assert(GodModeObserver.Core.ObserverLogic.EvaluatePauseReason(ctx).StartsWith("Reached target date"), "TargetDate triggers last");
+
+            ctx.TargetYear = 0;
+            AssertEqual(null, GodModeObserver.Core.ObserverLogic.EvaluatePauseReason(ctx), "Returns null when no trigger fires");
+        }
+
+        private static void TestObserverSpectatorRouting()
+        {
+            foreach (GodModeObserver.Core.SpectatorPauseKind pk in Enum.GetValues(typeof(GodModeObserver.Core.SpectatorPauseKind)))
+            {
+                foreach (GodModeObserver.Core.SpectatorScreen sc in Enum.GetValues(typeof(GodModeObserver.Core.SpectatorScreen)))
+                {
+                    var lead = GodModeObserver.Core.ObserverLogic.ResolveSpectatorNextLead(pk, sc);
+                    Assert(lead == GodModeObserver.Core.SpectatorLead.ToOverview ||
+                           lead == GodModeObserver.Core.SpectatorLead.ToMatch ||
+                           lead == GodModeObserver.Core.SpectatorLead.ToNewMap ||
+                           lead == GodModeObserver.Core.SpectatorLead.ToDashboard,
+                           $"Safe spectator lead for {pk}/{sc}: {lead}");
+                }
+            }
+            AssertEqual(GodModeObserver.Core.SpectatorLead.ToDashboard, GodModeObserver.Core.ObserverLogic.ResolveSpectatorNextLead(GodModeObserver.Core.SpectatorPauseKind.MatchOver, GodModeObserver.Core.SpectatorScreen.Overview), "MatchOver skips Speech straight to Dashboard");
+            AssertEqual(GodModeObserver.Core.SpectatorLead.ToNewMap, GodModeObserver.Core.ObserverLogic.ResolveSpectatorNextLead(GodModeObserver.Core.SpectatorPauseKind.MapOver, GodModeObserver.Core.SpectatorScreen.Overview), "MapOver goes to Next Map");
+            AssertEqual(GodModeObserver.Core.SpectatorLead.ToOverview, GodModeObserver.Core.ObserverLogic.ResolveSpectatorNextLead(GodModeObserver.Core.SpectatorPauseKind.AwaitingMapStart, GodModeObserver.Core.SpectatorScreen.Intro), "Intro goes to Overview");
+            AssertEqual(GodModeObserver.Core.SpectatorLead.ToMatch, GodModeObserver.Core.ObserverLogic.ResolveSpectatorNextLead(GodModeObserver.Core.SpectatorPauseKind.AwaitingMapStart, GodModeObserver.Core.SpectatorScreen.Overview), "Overview skips coach menus straight to Live Match");
+        }
+
+        private static void TestObserverEmailDismissal()
+        {
+            Assert(GodModeObserver.Core.ObserverLogic.ShouldAutoDismissEmailInObserver(true, false, false), "Unemployed routine email dismissed");
+            Assert(GodModeObserver.Core.ObserverLogic.ShouldAutoDismissEmailInObserver(true, true, false), "Unapplied random job offer dismissed in observer sim");
+            Assert(!GodModeObserver.Core.ObserverLogic.ShouldAutoDismissEmailInObserver(true, true, true), "Applied job offer preserved");
+            Assert(!GodModeObserver.Core.ObserverLogic.ShouldAutoDismissEmailInObserver(false, false, false), "Employed manager must-respond email preserved");
         }
     }
 }

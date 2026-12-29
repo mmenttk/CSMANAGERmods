@@ -15,6 +15,7 @@ namespace TournamentExpansion.Patches
     public static class IgsPatches
     {
         private const string IgsBannerName = "TModIgsRaceBanner";
+        private const string RawEmailPrefix = "TMOD_RAW:";
 
         private static readonly Color BgCard = new Color(0.106f, 0.133f, 0.173f, 0.96f);   // #1b222c
         private static readonly Color BgPill = new Color(0.137f, 0.176f, 0.231f, 1f);      // #232d3b
@@ -25,6 +26,133 @@ namespace TournamentExpansion.Patches
         private static readonly Color TextMuted = new Color(0.58f, 0.65f, 0.74f, 1f);      // #94a6bd
         private static readonly Color TextMint = new Color(0.361f, 0.878f, 0.722f, 1f);    // #5ce0b8
 
+        private static IgsConfig GetEffectiveIgsConfig()
+        {
+            var baseCfg = ExtensionRegistry.GetIgsConfig();
+            if (baseCfg == null)
+            {
+                return null;
+            }
+            var cfg = baseCfg.Clone();
+            bool pluginToggle = Plugin.IgsTrackByPlayerCore == null || Plugin.IgsTrackByPlayerCore.Value;
+            cfg.trackByPlayerCore = cfg.trackByPlayerCore && pluginToggle;
+            return cfg;
+        }
+
+        private static (List<int> Ids, List<string> Names) GetActiveLineup(Team team)
+        {
+            var ids = new List<int>();
+            var names = new List<string>();
+            if (team == null)
+            {
+                return (ids, names);
+            }
+
+            var players = team.GetPlayers(active: true);
+            if (players == null)
+            {
+                return (ids, names);
+            }
+
+            foreach (var p in players)
+            {
+                if (p != null && p.id > 0)
+                {
+                    ids.Add(p.id);
+                    names.Add(!string.IsNullOrEmpty(p.name) ? p.name : $"#{p.id}");
+                }
+            }
+
+            return (ids, names);
+        }
+
+        private static (List<int> Ids, List<string> Names) GetHistoricalWinningLineup(Team winner, int tournamentId)
+        {
+            if (winner?.trophyHistories != null && tournamentId > 0)
+            {
+                var trophy = winner.trophyHistories.Find(x => x != null && x.tournamentId == tournamentId);
+                if (trophy?.winningPlayerIds != null && trophy.winningPlayerIds.Count > 0)
+                {
+                    var ids = new List<int>();
+                    var names = new List<string>();
+                    foreach (int pid in trophy.winningPlayerIds)
+                    {
+                        if (pid <= 0) continue;
+                        ids.Add(pid);
+                        var p = DataHandler.FindPlayerById(pid);
+                        names.Add(p != null && !string.IsNullOrEmpty(p.name) ? p.name : $"#{pid}");
+                    }
+                    if (ids.Count > 0)
+                    {
+                        return (ids, names);
+                    }
+                }
+            }
+
+            return GetActiveLineup(winner);
+        }
+
+        private static void BackfillMissingCoreRosters(IgsSaveState igsState)
+        {
+            if (igsState == null)
+            {
+                return;
+            }
+
+            if (igsState.currentWindowEvents != null)
+            {
+                foreach (var entry in igsState.currentWindowEvents)
+                {
+                    if (entry == null || (entry.winnerPlayerIds != null && entry.winnerPlayerIds.Count > 0))
+                    {
+                        continue;
+                    }
+                    var team = DataHandler.FindTeamById(entry.winnerTeamId);
+                    var (ids, names) = GetHistoricalWinningLineup(team, entry.tournamentId);
+                    if (ids.Count > 0)
+                    {
+                        entry.winnerPlayerIds = ids;
+                        entry.winnerPlayerNames = names;
+                    }
+                }
+            }
+
+            if (igsState.completedSeasons != null)
+            {
+                foreach (var season in igsState.completedSeasons)
+                {
+                    if (season == null || (season.winningPlayerIds != null && season.winningPlayerIds.Count > 0))
+                    {
+                        continue;
+                    }
+                    var team = DataHandler.FindTeamById(season.winnerTeamId);
+                    if (team?.trophyHistories == null)
+                    {
+                        continue;
+                    }
+                    var trophy = team.trophyHistories
+                        .LastOrDefault(x => x != null && x.year == season.completedYear && x.winningPlayerIds != null && x.winningPlayerIds.Count > 0);
+                    if (trophy != null)
+                    {
+                        var ids = new List<int>();
+                        var names = new List<string>();
+                        foreach (int pid in trophy.winningPlayerIds)
+                        {
+                            if (pid <= 0) continue;
+                            ids.Add(pid);
+                            var p = DataHandler.FindPlayerById(pid);
+                            names.Add(p != null && !string.IsNullOrEmpty(p.name) ? p.name : $"#{pid}");
+                        }
+                        if (ids.Count > 0)
+                        {
+                            season.winningPlayerIds = ids;
+                            season.winningPlayerNames = names;
+                        }
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// Ensures database rules are loaded for active saves and chronologically backfills any
         /// already-concluded eligible tournaments into igsState (without retroactive cash payout).
@@ -32,7 +160,7 @@ namespace TournamentExpansion.Patches
         private static void EnsureIgsBackfilled(int excludeTournamentId = 0)
         {
             ExtensionRegistry.EnsureDatabaseConfigLoadedForActiveSave();
-            var igsCfg = ExtensionRegistry.GetIgsConfig();
+            var igsCfg = GetEffectiveIgsConfig();
             if (igsCfg == null || !igsCfg.enabled || DataHandler.tournaments?.tournaments == null)
             {
                 return;
@@ -41,12 +169,13 @@ namespace TournamentExpansion.Patches
             ExtensionRegistry.State.igsState ??= new IgsSaveState();
             var igsState = ExtensionRegistry.State.igsState;
             igsState.processedTournamentIds ??= new List<int>();
+            BackfillMissingCoreRosters(igsState);
 
             var candidates = DataHandler.tournaments.tournaments
                 .Where(t => t != null && t.outdated && t.id > 0 && t.id != excludeTournamentId && !igsState.processedTournamentIds.Contains(t.id))
                 .Where(t =>
                 {
-                    string tier = ExtensionRegistry.GetIgsEventTier(t.template);
+                    string tier = ExtensionRegistry.GetIgsEventTierForTournament(t);
                     return !string.IsNullOrEmpty(tier) && !string.Equals(tier, IgsTiers.None, StringComparison.OrdinalIgnoreCase);
                 })
                 .OrderBy(t =>
@@ -78,9 +207,12 @@ namespace TournamentExpansion.Patches
                     }
                 }
 
-                string tier = ExtensionRegistry.GetIgsEventTier(t.template);
+                string tier = ExtensionRegistry.GetIgsEventTierForTournament(t);
                 bool isChampionship = string.Equals(tier, IgsTiers.Championship, StringComparison.OrdinalIgnoreCase);
                 var start = t.GetStartDatetime();
+
+                var (winnerIds, winnerNames) = GetHistoricalWinningLineup(winner, t.id);
+                var (runnerUpIds, _) = GetActiveLineup(runnerUp);
 
                 var outcome = IgsLogic.RecordEligibleTournamentResult(
                     igsState,
@@ -94,7 +226,10 @@ namespace TournamentExpansion.Patches
                     winner.id,
                     winner.name,
                     runnerUp?.id ?? 0,
-                    runnerUp?.name ?? "");
+                    runnerUp?.name ?? "",
+                    winnerIds,
+                    winnerNames,
+                    runnerUpIds);
 
                 if (outcome.Recorded)
                 {
@@ -132,13 +267,13 @@ namespace TournamentExpansion.Patches
             try
             {
                 EnsureIgsBackfilled(__instance.id);
-                var igsCfg = ExtensionRegistry.GetIgsConfig();
+                var igsCfg = GetEffectiveIgsConfig();
                 if (igsCfg == null || !igsCfg.enabled)
                 {
                     return;
                 }
 
-                string igsTier = ExtensionRegistry.GetIgsEventTier(__instance.template);
+                string igsTier = ExtensionRegistry.GetIgsEventTierForTournament(__instance);
                 if (string.IsNullOrEmpty(igsTier) || string.Equals(igsTier, IgsTiers.None, StringComparison.OrdinalIgnoreCase))
                 {
                     return;
@@ -167,6 +302,9 @@ namespace TournamentExpansion.Patches
                 int year = DataHandler.datetime?.year ?? 0;
                 int month = DataHandler.datetime?.month ?? 0;
 
+                var (winnerIds, winnerNames) = GetActiveLineup(winner);
+                var (runnerUpIds, _) = GetActiveLineup(runnerUp);
+
                 var outcome = IgsLogic.RecordEligibleTournamentResult(
                     ExtensionRegistry.State.igsState,
                     igsCfg,
@@ -179,9 +317,14 @@ namespace TournamentExpansion.Patches
                     winner.id,
                     winner.name,
                     runnerUp?.id ?? 0,
-                    runnerUp?.name ?? "");
+                    runnerUp?.name ?? "",
+                    winnerIds,
+                    winnerNames,
+                    runnerUpIds);
 
                 bool financeUpdated = false;
+                bool sendEmails = Plugin.EnableIgsEmails == null || Plugin.EnableIgsEmails.Value;
+                int userTeamId = DataHandler.profile?.team ?? -1;
 
                 if (outcome.GrandSlamWon && outcome.GrandSlamPrize > 0)
                 {
@@ -189,9 +332,17 @@ namespace TournamentExpansion.Patches
                     Plugin.Log?.LogInfo(
                         $"[IGS] SEASON {outcome.CompletedSeasonNumber} CHAMPION: {winner.name} wins " +
                         $"${outcome.GrandSlamPrize:N0} Intel Grand Slam! ({string.Join(", ", outcome.WinningEventNames)})");
-                    if (DataHandler.profile != null && winner.id == DataHandler.profile.team)
+                    if (userTeamId > 0 && winner.id == userTeamId)
                     {
                         financeUpdated = true;
+                    }
+                    if (sendEmails)
+                    {
+                        var (subject, paragraphs) = IgsLogic.BuildGrandSlamEmailContent(
+                            outcome,
+                            ExtensionRegistry.State.igsState.currentSeason,
+                            userTeamId > 0 && winner.id == userTeamId);
+                        SendIgsEmail(subject, paragraphs, __instance, winner.id);
                     }
                 }
 
@@ -201,9 +352,17 @@ namespace TournamentExpansion.Patches
                     Plugin.Log?.LogInfo(
                         $"[IGS] GIANT-KILLER SPOILER: {winner.name} stops {outcome.StoppedTeamName} on Match Point " +
                         $"at '{__instance.name}' and wins ${outcome.SpoilerBonusPrize:N0} bonus!");
-                    if (DataHandler.profile != null && winner.id == DataHandler.profile.team)
+                    if (userTeamId > 0 && winner.id == userTeamId)
                     {
                         financeUpdated = true;
+                    }
+                    if (sendEmails)
+                    {
+                        var (subject, paragraphs) = IgsLogic.BuildSpoilerEmailContent(
+                            outcome,
+                            __instance.name,
+                            userTeamId > 0 && winner.id == userTeamId);
+                        SendIgsEmail(subject, paragraphs, __instance, winner.id);
                     }
                 }
 
@@ -252,7 +411,7 @@ namespace TournamentExpansion.Patches
 
                 EnsureIgsBackfilled();
 
-                var igsCfg = ExtensionRegistry.GetIgsConfig();
+                var igsCfg = GetEffectiveIgsConfig();
                 var igsState = ExtensionRegistry.State?.igsState ?? new IgsSaveState();
                 bool hasRulesOrHistory = (igsCfg?.eventRules?.Count ?? 0) > 0
                     || (igsState.currentWindowEvents?.Count ?? 0) > 0
@@ -304,8 +463,9 @@ namespace TournamentExpansion.Patches
 
                 string prizeStr = FormatCompactMoney(igsCfg.grandSlamPrize);
                 string spoilerStr = FormatCompactMoney(igsCfg.spoilerBonus);
+                string coreNote = igsCfg.trackByPlayerCore ? $"  •  {igsCfg.minCoreSize}/5 core" : "";
                 var rulesLbl = new UiLabel(
-                    $"{igsCfg.winsRequired} wins in {igsCfg.windowSize} events  •  min {igsCfg.minChampionshipWins} ★ Championship  •  {prizeStr} / {spoilerStr} spoiler");
+                    $"{igsCfg.winsRequired} wins in {igsCfg.windowSize} events  •  min {igsCfg.minChampionshipWins} ★ Championship{coreNote}  •  {prizeStr} / {spoilerStr} spoiler");
                 rulesLbl.style.fontSize = 11;
                 rulesLbl.style.color = TextMuted;
                 rightTop.Add(rulesLbl);
@@ -350,7 +510,22 @@ namespace TournamentExpansion.Patches
                 banner.Add(topRow);
 
                 // Contenders row
-                var standings = IgsLogic.GetActiveStandings(igsState, igsCfg);
+                var currentTeamRosters = new Dictionary<int, List<int>>();
+                var currentTeamNames = new Dictionary<int, string>();
+                if (igsCfg.trackByPlayerCore && DataHandler.teams?.teams != null)
+                {
+                    foreach (var tm in DataHandler.teams.teams)
+                    {
+                        if (tm == null || tm.id <= 0) continue;
+                        var (ids, _) = GetActiveLineup(tm);
+                        if (ids.Count > 0)
+                        {
+                            currentTeamRosters[tm.id] = ids;
+                            currentTeamNames[tm.id] = tm.name ?? $"Team #{tm.id}";
+                        }
+                    }
+                }
+                var standings = IgsLogic.GetActiveStandings(igsState, igsCfg, currentTeamRosters, currentTeamNames);
                 if (standings.Count == 0)
                 {
                     var empty = new UiLabel(
@@ -438,8 +613,11 @@ namespace TournamentExpansion.Patches
 
                     foreach (var s in (igsState.completedSeasons ?? new List<IgsSeasonRecord>()).OrderByDescending(x => x.seasonNumber))
                     {
+                        string coreSuffix = (s.winningPlayerNames != null && s.winningPlayerNames.Count > 0)
+                            ? $"  [{string.Join(", ", s.winningPlayerNames)}]"
+                            : "";
                         var lbl = new UiLabel(
-                            $"★ Season {s.seasonNumber}: {s.winnerTeamName} ({s.completedYear}) — ${s.prizeAwarded.ToString("N0", CultureInfo.InvariantCulture)}");
+                            $"★ Season {s.seasonNumber}: {s.winnerTeamName} ({s.completedYear}) — ${s.prizeAwarded.ToString("N0", CultureInfo.InvariantCulture)}{coreSuffix}");
                         lbl.style.fontSize = 11;
                         lbl.style.color = TextGold;
                         lbl.style.marginBottom = 2;
@@ -469,6 +647,90 @@ namespace TournamentExpansion.Patches
             catch (Exception ex)
             {
                 Plugin.Log?.LogError($"[IGS] Failed updating Tournaments Home banner: {ex}");
+            }
+        }
+
+        [HarmonyPatch(typeof(Email), nameof(Email.GetTopicString))]
+        [HarmonyPrefix]
+        public static bool Email_GetTopicString_Raw_Prefix(Email __instance, ref string __result)
+        {
+            if (__instance?.topicKey != null && __instance.topicKey.StartsWith(RawEmailPrefix, StringComparison.Ordinal))
+            {
+                __result = __instance.topicKey.Substring(RawEmailPrefix.Length);
+                return false;
+            }
+            return true;
+        }
+
+        [HarmonyPatch(typeof(EmailText), nameof(EmailText.GetText))]
+        [HarmonyPrefix]
+        public static bool EmailText_GetText_Raw_Prefix(EmailText __instance, ref string __result)
+        {
+            if (__instance?.textKey != null && __instance.textKey.StartsWith(RawEmailPrefix, StringComparison.Ordinal))
+            {
+                __result = __instance.textKey.Substring(RawEmailPrefix.Length);
+                return false;
+            }
+            return true;
+        }
+
+        private static void SendIgsEmail(string subject, List<string> paragraphs, Tournament tournament, int teamId)
+        {
+            try
+            {
+                if (DataHandler.emails?.emails == null || DataHandler.datetime == null)
+                {
+                    return;
+                }
+
+                var email = new Email
+                {
+                    id = DataHandler.FindIdForEmail(),
+                    isNew = true,
+                    read = false,
+                    mustRespond = false,
+                    type = EmailFunctions.EmailType.welcome,
+                    category = EmailFunctions.EmailCategory.tournament,
+                    senderLogoType = Email.LogoType.tournament,
+                    senderName = "Intel Grand Slam",
+                    senderAddress = "Intel Grand Slam",
+                    senderDomainNumber = tournament?.id ?? 0,
+                    tournamentId = tournament?.id ?? 0,
+                    tournamentTemplate = tournament?.template ?? 0,
+                    teamId = teamId,
+                    datetime = DataHandler.datetime.Clone(),
+                    topicKey = RawEmailPrefix + (subject ?? "Intel Grand Slam Update"),
+                    emailTexts = new List<EmailText>()
+                };
+
+                if (paragraphs != null)
+                {
+                    for (int i = 0; i < paragraphs.Count; i++)
+                    {
+                        email.emailTexts.Add(new EmailText
+                        {
+                            textKey = RawEmailPrefix + paragraphs[i],
+                            margins = true,
+                            sorting = i + 1
+                        });
+                    }
+                }
+
+                DataHandler.emails.emails.Add(email);
+
+                var dm = UnityEngine.Object.FindFirstObjectByType<DashboardManager>();
+                if (dm != null)
+                {
+                    (AccessTools.Method(typeof(DashboardManager), "UpdateInboxCounter")
+                     ?? AccessTools.Method(typeof(DashboardManager), "UpdateTopBarEmails"))
+                        ?.Invoke(dm, null);
+                }
+
+                Plugin.Log?.LogInfo($"[IGS] Sent inbox email: '{subject}'.");
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogError($"[IGS] Failed sending IGS inbox email: {ex}");
             }
         }
 

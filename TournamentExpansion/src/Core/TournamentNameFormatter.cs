@@ -68,7 +68,8 @@ namespace TournamentExpansion.Core
             string country,
             int year,
             bool isSpring,
-            int edition)
+            int edition,
+            string organizer = "")
         {
             if (rule == null)
             {
@@ -116,6 +117,7 @@ namespace TournamentExpansion.Core
                 : (!string.IsNullOrEmpty(rule.fallLabel) ? rule.fallLabel : "Fall");
 
             string result = pattern
+                .Replace("{organizer}", organizer ?? "")
                 .Replace("{name}", baseName)
                 .Replace("{city}", resolvedCity)
                 .Replace("{country}", resolvedCountry)

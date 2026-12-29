@@ -250,8 +250,73 @@ namespace TournamentExpansion.Patches
                 totalDays = 1;
             }
             float progress = Math.Clamp(1f - (float)daysLeft / totalDays, 0f, 1f);
-            __result = (int)(__instance.stickerMoneyGranted * progress);
+            __result = (int)Math.Round((double)__instance.stickerMoneyGranted * progress);
             return false;
+        }
+
+        internal static void ApplyStickerPoolOverrides(Tournament t)
+        {
+            if (t == null || t.outdated)
+            {
+                return;
+            }
+            if (!t.HasStickerMoney() && t.template != GetMajorTemplate())
+            {
+                return;
+            }
+
+            float mult = Plugin.StickerMoneyMultiplier?.Value ?? 1.0f;
+            int lowOv = Plugin.StickerMoneyLowOverride?.Value ?? 0;
+            int highOv = Plugin.StickerMoneyHighOverride?.Value ?? 0;
+
+            bool hasOverrideOrMult = (lowOv > 0 || highOv > 0) || (mult > 0f && Math.Abs(mult - 1f) > 0.001f);
+            if (!hasOverrideOrMult)
+            {
+                if (t.stickerMoneyHigh > MajorAndHostPoolLogic.MaxSafeStickerMoney)
+                {
+                    t.stickerMoneyHigh = MajorAndHostPoolLogic.MaxSafeStickerMoney;
+                }
+                if (t.stickerMoneyLow > t.stickerMoneyHigh)
+                {
+                    t.stickerMoneyLow = t.stickerMoneyHigh;
+                }
+                return;
+            }
+
+            var (newLow, newHigh) = MajorAndHostPoolLogic.ResolveStickerPoolRange(
+                t.stickerMoneyLow, t.stickerMoneyHigh, mult, lowOv, highOv);
+
+            bool changed = t.stickerMoneyLow != newLow || t.stickerMoneyHigh != newHigh;
+            t.stickerMoneyLow = newLow;
+            t.stickerMoneyHigh = newHigh;
+
+            if (newHigh > 0 && (t.stickerMoneyGranted < newLow || t.stickerMoneyGranted > newHigh))
+            {
+                t.stickerMoneyGranted = newLow >= newHigh
+                    ? newHigh
+                    : UnityEngine.Random.Range(newLow, newHigh + 1);
+                changed = true;
+            }
+
+            if (changed)
+            {
+                Plugin.LogVerbose($"[MajorStickers] '{t.name}' (id={t.id}): pool=${newLow:N0}–${newHigh:N0}, granted=${t.stickerMoneyGranted:N0}.");
+            }
+        }
+
+        [HarmonyPatch(typeof(DashboardManager), "Start")]
+        [HarmonyPostfix]
+        public static void DashboardManager_Start_ApplyStickerOverrides_Postfix()
+        {
+            if ((Plugin.EnableMod != null && !Plugin.EnableMod.Value) || DataHandler.tournaments?.tournaments == null)
+            {
+                return;
+            }
+
+            foreach (var t in DataHandler.tournaments.tournaments)
+            {
+                ApplyStickerPoolOverrides(t);
+            }
         }
 
         /// <summary>
@@ -284,6 +349,7 @@ namespace TournamentExpansion.Patches
                 return;
             }
             SyncTournamentStageNames(__instance, tournamentStages);
+            ApplyStickerPoolOverrides(__instance);
         }
 
         [HarmonyPatch(typeof(DataHandler), nameof(DataHandler.SaveDatabase))]

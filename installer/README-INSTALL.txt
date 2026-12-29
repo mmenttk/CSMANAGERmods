@@ -1,5 +1,5 @@
-CS Manager Mods Suite (BepInEx 5 + Harmony 2)
-===============================================
+CS Manager Mods Suite (BepInEx 5 + Harmony 2) — 16 Modular Plugins
+=================================================================
 
 Prerequisites
 -------------
@@ -15,6 +15,8 @@ Option A — One-Click Install (Recommended)
 3. Double-click "Install.bat".
 4. Confirm your detected CS Manager folder (or drag/paste it).
 5. Choose [1] to install all bundled mods (or [2] to pick individual mods).
+   Install.bat automatically detects every plugin DLL and copies any bundled
+   plugin assets\ folder (for example, ShotgunArsenal icons and firing sounds).
 
 Option B — Manual Install
 -------------------------
@@ -27,6 +29,10 @@ Configuration & Saves
 - Launch CS Manager once after installing.
 - BepInEx automatically creates config files inside:
     <CS Manager>\BepInEx\config\com.csmanager.*.cfg
+- If ModSettingsTab is installed, you can toggle mod features and tune numeric
+  settings directly in-game under Settings -> Mods.
+  (Optional mods SmartEventScheduler, PlayerRetraining, DynamicRivalries, and
+  EconomyRebalancer ship with their main feature toggle OFF by default.)
 - Existing saves are never mutated or corrupted. All TournamentExpansion sidecar
   files stay outside SavedGames\ (in TournamentExpansionSaves\ and Databases\<DB>\).
 - To uninstall, re-run Install.bat and choose the Uninstall option, or delete

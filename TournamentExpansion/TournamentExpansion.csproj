@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AssemblyName>TournamentExpansion</AssemblyName>
     <RootNamespace>TournamentExpansion</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.4</Version>
   </PropertyGroup>
 
   <Import Project="..\CSManagerPlugin.props" />
